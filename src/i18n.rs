@@ -88,65 +88,65 @@ pub enum Key {
     BtnInstallWrapper,
     HoverInstallWrapper,
     // ── Launch-wrapper note (GUI) ─────────────────────────────────
-    NoteCopiedTmpl,      // {0} = options
+    NoteCopiedTmpl, // {0} = options
     NoteWrittenAuto,
     NoteCouldNotWrite,
-    NoteReasonTmpl,      // {0} = reason
+    NoteReasonTmpl, // {0} = reason
     NotePasteManually,
     // ── CLI: usage / errors ───────────────────────────────────────
     UsageBlock,
-    GuiOpenFailedTmpl,   // {0} = error
-    UnknownOptionTmpl,   // {0} = option
+    GuiOpenFailedTmpl, // {0} = error
+    UnknownOptionTmpl, // {0} = option
     // ── actions: User-Agent step ──────────────────────────────────
     HdrUa,
     NoFirefoxProfile,
     CheckingChromeVersion,
     ChromeVersionOnlineTmpl,   // {0} = chrome version
     ChromeVersionFallbackTmpl, // {0} = chrome version
-    OsSpoofWrittenTmpl,  // {0} = profile name
+    OsSpoofWrittenTmpl,        // {0} = profile name
     NoDefaultProfile,
     FirefoxRunningRestart,
     LaunchFirefoxHint,
     // ── actions: undo ─────────────────────────────────────────────
     HdrRemovingUa,
-    UaRemovedTmpl,       // {0} = profile name
+    UaRemovedTmpl, // {0} = profile name
     NoChangesToRemove,
     RestartFirefoxNormalUa,
     // ── actions: PunkBuster ───────────────────────────────────────
     HdrPunkbuster,
     Bf3NotFound,
-    GameTmpl,            // {0} = path
+    GameTmpl, // {0} = path
     PbFolderMissing,
     NoPbClientDlls,
-    InstalledVersionTmpl,  // {0} = version
+    InstalledVersionTmpl, // {0} = version
     CheckingOnline,
     OnlineUnreadable,
-    NewerAvailableTmpl,    // {0} = online, {1} = installed
-    UpToDateTmpl,          // {0} = online
+    NewerAvailableTmpl, // {0} = online, {1} = installed
+    UpToDateTmpl,       // {0} = online
     PbclLive,
     PbclMismatch,
     // ── actions: how-to-update block ──────────────────────────────
     HdrHowToUpdate,
     UpdateStep1,
-    UpdateStep2Tmpl,       // {0} = appid
+    UpdateStep2Tmpl, // {0} = appid
     UpdateStep3,
     // ── actions: final line ───────────────────────────────────────
     DoneLaunch,
     CliSetupHeader,
     // ── wrapper (stderr) ──────────────────────────────────────────
     WrapNoGameCmd,
-    WrapLaunchFailedTmpl,  // {0} = program, {1} = error
+    WrapLaunchFailedTmpl, // {0} = program, {1} = error
     WrapBf3NotFound,
     WrapNoEvenBalance,
-    WrapRefreshedTmpl,     // {0} = path, {1} = online version
-    WrapWriteFailedTmpl,   // {0} = error
+    WrapRefreshedTmpl,   // {0} = path, {1} = online version
+    WrapWriteFailedTmpl, // {0} = error
     WrapAlreadyCurrent,
     // ── steam_launch (note reasons) ───────────────────────────────
-    ReadFailedTmpl,        // {0} = path, {1} = error
-    WriteFailedTmpl,       // {0} = path, {1} = error
+    ReadFailedTmpl,  // {0} = path, {1} = error
+    WriteFailedTmpl, // {0} = path, {1} = error
     // ── app launcher (.desktop) ───────────────────────────────────
-    DesktopName,           // freedesktop Name= (also emitted as Name[ru])
-    DesktopComment,        // freedesktop Comment= (also emitted as Comment[ru])
+    DesktopName,    // freedesktop Name= (also emitted as Name[ru])
+    DesktopComment, // freedesktop Comment= (also emitted as Comment[ru])
     BtnInstallLauncher,
     HoverInstallLauncher,
     LauncherInstalledTmpl, // {0} = .desktop path
@@ -160,7 +160,7 @@ pub enum Key {
     ConfirmDelete,
     ConfirmCancel,
     UninstallDone,
-    UninstallFailedTmpl,   // {0} = error
+    UninstallFailedTmpl, // {0} = error
 }
 
 /// The English string for a key. Templates use `{}` placeholders filled by
@@ -375,7 +375,15 @@ mod tests {
 
     #[test]
     fn ru_locales_select_russian() {
-        for s in ["ru", "ru_RU", "ru_RU.UTF-8", "RU.utf8", "ru-RU", "ru@petr1708", "Ru_Ua"] {
+        for s in [
+            "ru",
+            "ru_RU",
+            "ru_RU.UTF-8",
+            "RU.utf8",
+            "ru-RU",
+            "ru@petr1708",
+            "Ru_Ua",
+        ] {
             assert_eq!(lang_from_locale(s), Lang::Ru, "{s} should be Russian");
         }
     }
@@ -390,7 +398,11 @@ mod tests {
     #[test]
     fn other_languages_select_english() {
         for s in ["de_DE.UTF-8", "fr_FR", "es_ES", "uk_UA", "zh_CN", "ja_JP"] {
-            assert_eq!(lang_from_locale(s), Lang::En, "{s} should fall back to English");
+            assert_eq!(
+                lang_from_locale(s),
+                Lang::En,
+                "{s} should fall back to English"
+            );
         }
     }
 

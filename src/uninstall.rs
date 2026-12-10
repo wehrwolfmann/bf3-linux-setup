@@ -44,7 +44,9 @@ impl Layout {
     pub fn from_home(home: &Path) -> Self {
         Layout {
             bin: home.join(".local/bin").join(BIN_BASENAME),
-            desktop: home.join(".local/share/applications").join(DESKTOP_BASENAME),
+            desktop: home
+                .join(".local/share/applications")
+                .join(DESKTOP_BASENAME),
             icon: home
                 .join(".local/share/icons/hicolor/scalable/apps")
                 .join(ICON_BASENAME),
@@ -118,10 +120,12 @@ mod tests {
         let home = Path::new("/home/u");
         let layout = Layout::from_home(home);
         let p = plan(&layout);
-        assert!(p.files.contains(&home.join(".local/share/applications/bf3-linux-setup.desktop")));
-        assert!(p.files.contains(
-            &home.join(".local/share/icons/hicolor/scalable/apps/bf3-linux-setup.svg")
-        ));
+        assert!(p
+            .files
+            .contains(&home.join(".local/share/applications/bf3-linux-setup.desktop")));
+        assert!(p
+            .files
+            .contains(&home.join(".local/share/icons/hicolor/scalable/apps/bf3-linux-setup.svg")));
         assert!(p.files.contains(&home.join(".local/bin/bf3-linux-setup")));
         assert_eq!(p.files.len(), 3);
     }
@@ -145,7 +149,9 @@ mod tests {
     }
     impl Executor for MockExec {
         fn remove_file(&self, path: &Path) -> Result<(), String> {
-            self.calls.borrow_mut().push(format!("rm {}", path.display()));
+            self.calls
+                .borrow_mut()
+                .push(format!("rm {}", path.display()));
             Ok(())
         }
     }
@@ -158,8 +164,11 @@ mod tests {
         execute(&p, &m).unwrap();
 
         let calls = m.calls.borrow();
-        assert!(calls.contains(&"rm /home/u/.local/share/applications/bf3-linux-setup.desktop".to_string()));
-        assert!(calls.contains(&"rm /home/u/.local/share/icons/hicolor/scalable/apps/bf3-linux-setup.svg".to_string()));
+        assert!(calls
+            .contains(&"rm /home/u/.local/share/applications/bf3-linux-setup.desktop".to_string()));
+        assert!(calls.contains(
+            &"rm /home/u/.local/share/icons/hicolor/scalable/apps/bf3-linux-setup.svg".to_string()
+        ));
         assert!(calls.contains(&"rm /home/u/.local/bin/bf3-linux-setup".to_string()));
         assert_eq!(calls.len(), 3);
     }

@@ -90,7 +90,10 @@ pub fn do_ua(log: &mut Log) -> Status {
     for base in &bases {
         for prof in firefox::default_profiles(base) {
             firefox::set_ua(&prof, &ua);
-            let name = prof.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let name = prof
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
             log.ok(tf(Key::OsSpoofWrittenTmpl, &[&name]));
             touched += 1;
         }
@@ -114,7 +117,10 @@ pub fn do_ua_off(log: &mut Log) -> Status {
     for base in firefox::firefox_bases() {
         for prof in firefox::default_profiles(&base) {
             if firefox::unset_ua(&prof) {
-                let name = prof.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                let name = prof
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
                 log.ok(tf(Key::UaRemovedTmpl, &[&name]));
                 removed += 1;
             }

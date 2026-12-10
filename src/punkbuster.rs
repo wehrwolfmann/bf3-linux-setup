@@ -296,8 +296,7 @@ mod tests {
     #[test]
     fn find_bf3_locates_install() {
         let home = temp_dir("home");
-        let game = home
-            .join(".local/share/Steam/steamapps/common/Battlefield 3");
+        let game = home.join(".local/share/Steam/steamapps/common/Battlefield 3");
         fs::create_dir_all(&game).unwrap();
         assert_eq!(find_bf3_in(&home), Some(game));
         let _ = fs::remove_dir_all(&home);

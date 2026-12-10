@@ -104,8 +104,7 @@ pub fn install(home: &Path, exec: &Path) -> Result<LauncherPaths, String> {
 /// Create the parent directory (if needed) and write `contents` to `path`.
 fn write_file(path: &Path, contents: &str) -> Result<(), String> {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)
-            .map_err(|e| format!("{}: {e}", dir.display()))?;
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     std::fs::write(path, contents).map_err(|e| format!("{}: {e}", path.display()))
 }
@@ -171,8 +170,10 @@ mod tests {
     fn icon_is_self_contained_svg() {
         assert!(ICON_SVG.contains("<svg"));
         // No external references that a menu icon must not have.
-        assert!(!ICON_SVG.contains("http://") && !ICON_SVG.contains("https://")
-            || ICON_SVG.contains("xmlns")); // xmlns URI is allowed; assert it parses as svg
+        assert!(
+            !ICON_SVG.contains("http://") && !ICON_SVG.contains("https://")
+                || ICON_SVG.contains("xmlns")
+        ); // xmlns URI is allowed; assert it parses as svg
         assert!(!ICON_SVG.contains("xlink:href"));
     }
 

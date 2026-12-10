@@ -28,7 +28,10 @@ pub fn run(argv: &[String]) -> i32 {
     };
     // Replace this process with the game. Only returns if exec itself fails.
     let err = Command::new(program).args(rest).exec();
-    eprintln!("{}", tf(Key::WrapLaunchFailedTmpl, &[program, &err.to_string()]));
+    eprintln!(
+        "{}",
+        tf(Key::WrapLaunchFailedTmpl, &[program, &err.to_string()])
+    );
     127
 }
 

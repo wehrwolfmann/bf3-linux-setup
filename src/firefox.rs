@@ -148,10 +148,7 @@ fn pref_key(line: &str) -> Option<&str> {
 fn strip_our_lines(lines: Vec<String>) -> Vec<String> {
     lines
         .into_iter()
-        .filter(|l| {
-            !l.contains(MARKER)
-                && !pref_key(l).is_some_and(|k| UA_PREF_KEYS.contains(&k))
-        })
+        .filter(|l| !l.contains(MARKER) && !pref_key(l).is_some_and(|k| UA_PREF_KEYS.contains(&k)))
         .collect()
 }
 
@@ -437,11 +434,16 @@ Path=only.profile
         let expected = [
             format!("user_pref(\"general.useragent.override\", \"{ua}\");  {MARKER}"),
             format!("user_pref(\"general.platform.override\", \"Win32\");  {MARKER}"),
-            format!("user_pref(\"general.oscpu.override\", \"Windows NT 10.0; Win64; x64\");  {MARKER}"),
+            format!(
+                "user_pref(\"general.oscpu.override\", \"Windows NT 10.0; Win64; x64\");  {MARKER}"
+            ),
             format!("user_pref(\"general.appversion.override\", \"5.0 (Windows)\");  {MARKER}"),
         ];
         for line in &expected {
-            assert!(text.contains(line), "missing pref line: {line}\n--- got ---\n{text}");
+            assert!(
+                text.contains(line),
+                "missing pref line: {line}\n--- got ---\n{text}"
+            );
         }
         assert_eq!(text.lines().count(), 4, "expected exactly 4 lines");
 
@@ -457,7 +459,10 @@ Path=only.profile
         // Undo removes exactly our lines.
         assert!(unset_ua(&prof));
         let after = fs::read_to_string(&user_js).unwrap();
-        assert!(after.trim().is_empty(), "user.js not empty after undo: {after:?}");
+        assert!(
+            after.trim().is_empty(),
+            "user.js not empty after undo: {after:?}"
+        );
         // Second undo is a no-op.
         assert!(!unset_ua(&prof));
 

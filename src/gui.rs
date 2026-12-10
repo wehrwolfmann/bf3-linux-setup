@@ -108,7 +108,10 @@ impl Bf3App {
         match launcher::install(&home, &exe) {
             Ok(paths) => self.push_plain(
                 Level::Ok,
-                &tf(Key::LauncherInstalledTmpl, &[&paths.desktop.display().to_string()]),
+                &tf(
+                    Key::LauncherInstalledTmpl,
+                    &[&paths.desktop.display().to_string()],
+                ),
             ),
             Err(e) => self.push_plain(Level::Warn, &tf(Key::LauncherFailedTmpl, &[&e])),
         }
@@ -158,7 +161,10 @@ impl Bf3App {
                     if ui.add(del).clicked() {
                         do_it = true;
                     }
-                    if ui.button(RichText::new(t(Key::ConfirmCancel)).color(TEXT)).clicked() {
+                    if ui
+                        .button(RichText::new(t(Key::ConfirmCancel)).color(TEXT))
+                        .clicked()
+                    {
                         self.confirm_uninstall = false;
                     }
                 });
@@ -198,7 +204,12 @@ impl eframe::App for Bf3App {
 
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.add_space(6.0);
-            ui.label(RichText::new(t(Key::AppTitle)).color(ACCENT).size(20.0).strong());
+            ui.label(
+                RichText::new(t(Key::AppTitle))
+                    .color(ACCENT)
+                    .size(20.0)
+                    .strong(),
+            );
             ui.label(RichText::new(t(Key::GuiSubtitle)).color(DIM));
             ui.separator();
 
@@ -212,15 +223,16 @@ impl eframe::App for Bf3App {
 
             // Primary actions.
             ui.horizontal(|ui| {
-                let fix = egui::Button::new(
-                    RichText::new(t(Key::BtnFix)).color(TEXT).strong(),
-                )
-                .fill(GREEN)
-                .min_size(egui::vec2(0.0, 34.0));
+                let fix = egui::Button::new(RichText::new(t(Key::BtnFix)).color(TEXT).strong())
+                    .fill(GREEN)
+                    .min_size(egui::vec2(0.0, 34.0));
                 if ui.add(fix).clicked() {
                     self.run_fix();
                 }
-                if ui.button(RichText::new(t(Key::BtnUndo)).color(TEXT)).clicked() {
+                if ui
+                    .button(RichText::new(t(Key::BtnUndo)).color(TEXT))
+                    .clicked()
+                {
                     self.run_undo();
                 }
             });
@@ -257,35 +269,43 @@ impl eframe::App for Bf3App {
 
             if !self.launch_note.is_empty() {
                 ui.add_space(4.0);
-                egui::Frame::none().fill(BG2).inner_margin(8.0).show(ui, |ui| {
-                    ui.label(RichText::new(&self.launch_note).color(ACCENT).monospace());
-                });
+                egui::Frame::none()
+                    .fill(BG2)
+                    .inner_margin(8.0)
+                    .show(ui, |ui| {
+                        ui.label(RichText::new(&self.launch_note).color(ACCENT).monospace());
+                    });
             }
 
             ui.add_space(6.0);
             ui.separator();
 
             // Log.
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                egui::Frame::none().fill(BG2).inner_margin(8.0).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    for (level, text) in &self.lines {
-                        let prefix = match level {
-                            Level::Ok => "✔ ",
-                            Level::Warn => "! ",
-                            Level::Info => "· ",
-                            _ => "",
-                        };
-                        let mut rt = RichText::new(format!("{prefix}{text}"))
-                            .color(level_color(*level))
-                            .monospace();
-                        if *level == Level::Header {
-                            rt = rt.strong();
-                        }
-                        ui.label(rt);
-                    }
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    egui::Frame::none()
+                        .fill(BG2)
+                        .inner_margin(8.0)
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            for (level, text) in &self.lines {
+                                let prefix = match level {
+                                    Level::Ok => "✔ ",
+                                    Level::Warn => "! ",
+                                    Level::Info => "· ",
+                                    _ => "",
+                                };
+                                let mut rt = RichText::new(format!("{prefix}{text}"))
+                                    .color(level_color(*level))
+                                    .monospace();
+                                if *level == Level::Header {
+                                    rt = rt.strong();
+                                }
+                                ui.label(rt);
+                            }
+                        });
                 });
-            });
         });
     }
 }

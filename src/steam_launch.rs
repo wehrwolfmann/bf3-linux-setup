@@ -63,14 +63,20 @@ pub fn install_launch_options(
         let text = match fs::read_to_string(&cfg) {
             Ok(t) => t,
             Err(e) => {
-                notes.push(tf(Key::ReadFailedTmpl, &[&cfg.display().to_string(), &e.to_string()]));
+                notes.push(tf(
+                    Key::ReadFailedTmpl,
+                    &[&cfg.display().to_string(), &e.to_string()],
+                ));
                 continue;
             }
         };
         match set_launch_options(&text, appid, value) {
             Ok(new_text) => {
                 if let Err(e) = fs::write(&cfg, new_text) {
-                    notes.push(tf(Key::WriteFailedTmpl, &[&cfg.display().to_string(), &e.to_string()]));
+                    notes.push(tf(
+                        Key::WriteFailedTmpl,
+                        &[&cfg.display().to_string(), &e.to_string()],
+                    ));
                 } else {
                     updated.push(cfg);
                 }
@@ -119,7 +125,8 @@ pub fn set_launch_options(vdf: &str, appid: &str, value: &str) -> Result<String,
             _ => {}
         }
     }
-    let block_end = block_end.ok_or_else(|| "malformed app block (unbalanced braces)".to_string())?;
+    let block_end =
+        block_end.ok_or_else(|| "malformed app block (unbalanced braces)".to_string())?;
 
     let block = &vdf[brace_open..=block_end];
     let escaped = escape_vdf(value);
