@@ -127,7 +127,9 @@ pub enum Key {
     PbclMismatch,
     // ── actions: how-to-update block ──────────────────────────────
     HdrHowToUpdate,
-    UpdateStep1,
+    UpdateHintAuto,
+    UpdateManualIntro,
+    UpdateStep1Tmpl, // {0} = pbsetup.zip URL
     UpdateStep2Tmpl, // {0} = appid
     UpdateStep3,
     // ── actions: final line ───────────────────────────────────────
@@ -138,9 +140,46 @@ pub enum Key {
     WrapLaunchFailedTmpl, // {0} = program, {1} = error
     WrapBf3NotFound,
     WrapNoEvenBalance,
-    WrapRefreshedTmpl,   // {0} = path, {1} = online version
+    WrapPbsecWrittenTmpl, // {0} = path
+    WrapStaleTmpl,        // {0} = installed, {1} = online
+    WrapPbMissing,
+    NotifyTitle,
     WrapWriteFailedTmpl, // {0} = error
     WrapAlreadyCurrent,
+    // ── PunkBuster: install / update / services ───────────────────
+    BtnPbInstall,
+    HoverPbInstall,
+    PbWorking,
+    HdrHowToInstall,
+    InstallHintAuto,
+    HdrPbInstall,
+    HdrPbUpdate,
+    PrefixTmpl,        // {0} = prefix path
+    PrefixMissingTmpl, // {0} = prefix path
+    NoRunner,
+    PbAlreadyInstalled,
+    PbsvcMissing,
+    RunningPbsvc,
+    PbInstalledOk,
+    PbInstallFailed,
+    DownloadingPbsetup,
+    DownloadAttemptFailedTmpl, // {0} = error
+    PbsetupUnavailableTmpl,    // {0} = error
+    PbsetupVerified,
+    RunningPbsetup,
+    RunningPbsetupAccepted,
+    RanCommandTmpl,         // {0} = command line
+    ExitCodeTmpl,           // {0} = exit code
+    LaunchErrorTmpl,        // {0} = error
+    RunLogTmpl,             // {0} = log path
+    PbUpdatedOkTmpl,        // {0} = version
+    PbUpdateUnverifiedTmpl, // {0} = version
+    PbUpdateNotAppliedTmpl, // {0} = version
+    PbclSizeMismatchTmpl,   // {0} = actual size, {1} = expected size
+    PnkBstrANotInstalled,
+    PnkBstrANeverRan,
+    PnkBstrBNeverRan,
+    ServiceLogTmpl, // {0} = timestamp, {1} = message
     // ── steam_launch (note reasons) ───────────────────────────────
     ReadFailedTmpl,  // {0} = path, {1} = error
     WriteFailedTmpl, // {0} = path, {1} = error
@@ -169,14 +208,14 @@ fn en(k: Key) -> &'static str {
     use Key::*;
     match k {
         AppTitle => "Battlefield 3 — Linux setup",
-        GuiSubtitle => "Battlelog via Firefox OS-spoof + PunkBuster refresh. Everything is reversible.",
+        GuiSubtitle => "Battlelog via Firefox OS-spoof + PunkBuster install and update. Everything is reversible.",
         GuiHint => "Click \"Fix BF3\" to write the OS spoof and check PunkBuster.",
         DotUa => "User-Agent / OS spoof",
         DotPunkbuster => "PunkBuster",
         BtnFix => "▶  Fix BF3  (User-Agent + PunkBuster)",
         BtnUndo => "Undo UA",
         BtnInstallWrapper => "Install Steam launch wrapper",
-        HoverInstallWrapper => "Copies (and tries to set) BF3's Steam launch options so PunkBuster self-updates each session",
+        HoverInstallWrapper => "Copies (and tries to set) BF3's Steam launch options so every launch checks PunkBuster and warns if it is outdated",
         NoteCopiedTmpl => "Launch options copied to clipboard:\n    {}\n\nPaste them into Steam → Battlefield 3 → Properties → Launch Options.",
         NoteWrittenAuto => "\n\nWritten automatically into (close Steam first, or it will overwrite):",
         NoteCouldNotWrite => "\n\nCould not write it automatically",
@@ -188,6 +227,10 @@ fn en(k: Key) -> &'static str {
              bf3-linux-setup --setup               run the setup in the terminal\n  \
              bf3-linux-setup --ua-off              remove the Firefox OS spoof\n  \
              bf3-linux-setup --install-launcher    add it to the application menu\n  \
+             bf3-linux-setup --pb-check            only check PunkBuster (no Firefox changes)\n  \
+             bf3-linux-setup --pb-install          install PunkBuster into the game's prefix (+ update)\n  \
+             bf3-linux-setup --pb-update           update the PunkBuster client with pbsetup\n      \
+                 add --accept-pb-eula to accept the PunkBuster EULA without its window\n  \
              bf3-linux-setup --steam-launch -- CMD launch wrapper (put in Steam launch options)\n  \
              bf3-linux-setup --help                this help",
         GuiOpenFailedTmpl => "Could not open the GUI ({}). Try --setup for the terminal version.",
@@ -208,7 +251,7 @@ fn en(k: Key) -> &'static str {
         HdrPunkbuster => "[2] PunkBuster",
         Bf3NotFound => "Battlefield 3 not found in your Steam libraries.",
         GameTmpl => "Game: {}",
-        PbFolderMissing => "PunkBuster folder not found — anticheat not installed?",
+        PbFolderMissing => "PunkBuster is not installed for this game (no pb/ folder).",
         NoPbClientDlls => "No PunkBuster client DLLs found.",
         InstalledVersionTmpl => "Installed client version: v{}",
         CheckingOnline => "Checking the current version on the Even Balance server…",
@@ -216,24 +259,62 @@ fn en(k: Key) -> &'static str {
         NewerAvailableTmpl => "A NEWER version is available online: v{} (you have v{}). Update PunkBuster.",
         UpToDateTmpl => "Your PunkBuster is UP TO DATE (latest online is v{}).",
         PbclLive => "Active pbcl.dll = newest version, anticheat is live.",
-        PbclMismatch => "Active pbcl.dll does not match the newest local DLL — reinstall via pbsetup.",
+        PbclMismatch => "Active pbcl.dll does not match the newest local DLL — update it with pbsetup.",
         HdrHowToUpdate => "How to update PunkBuster:",
-        UpdateStep1 => "  1. Download pbsetup.exe from evenbalance.com/downloads/pbsetup/pbsetup.zip → unzip into ~/Downloads/",
+        UpdateHintAuto => "  Click \"Install / update PunkBuster\" (or run: bf3-linux-setup --pb-update). The tool downloads Even Balance's pbsetup, checks it and runs it in the game's prefix.",
+        UpdateManualIntro => "  By hand, if that fails:",
+        UpdateStep1Tmpl => "  1. Download {} → unzip pbsetup.exe into ~/Downloads/",
         UpdateStep2Tmpl => "  2. protontricks-launch --appid {} ~/Downloads/pbsetup.exe",
-        UpdateStep3 => "  3. In pbsetup: \"Add a game\" → Battlefield 3 → \"Add Game\".",
+        UpdateStep3 => "  3. In pbsetup: \"Add a Game\" → Battlefield 3 → \"Add Game\", then \"Update PunkBuster\".",
         DoneLaunch => "Done. Launch BF3 from Steam (Play), open Battlelog, hit \"Join\".",
         CliSetupHeader => "Battlefield 3 — Linux setup",
         WrapNoGameCmd => "bf3-linux-setup: no game command given after `--`",
         WrapLaunchFailedTmpl => "bf3-linux-setup: failed to launch game ({}): {}",
-        WrapBf3NotFound => "bf3-linux-setup: BF3 install not found; skipping PunkBuster refresh.",
-        WrapNoEvenBalance => "bf3-linux-setup: could not reach Even Balance; skipping PunkBuster refresh.",
-        WrapRefreshedTmpl => "bf3-linux-setup: refreshed PunkBuster security file → {} (online v{}); PunkBuster will auto-update on launch.",
+        WrapBf3NotFound => "bf3-linux-setup: BF3 install not found; skipping the PunkBuster check.",
+        WrapNoEvenBalance => "bf3-linux-setup: could not reach Even Balance; skipping the PunkBuster check.",
+        WrapPbsecWrittenTmpl => "bf3-linux-setup: wrote the current PunkBuster security file → {} (this alone does not update the client).",
+        WrapStaleTmpl => "PunkBuster client v{} is outdated (servers require v{}) and will not update itself: BF3's PunkBuster update servers are offline. Before joining a server run: bf3-linux-setup --pb-update (or \"Install / update PunkBuster\" in the setup window), or you will be kicked.",
+        WrapPbMissing => "PunkBuster is not installed for BF3. Run: bf3-linux-setup --pb-install (or \"Install / update PunkBuster\" in the setup window).",
+        NotifyTitle => "Battlefield 3: PunkBuster",
         WrapWriteFailedTmpl => "bf3-linux-setup: could not write pbsec.htm: {}",
         WrapAlreadyCurrent => "bf3-linux-setup: PunkBuster already current; no refresh needed.",
+        BtnPbInstall => "Install / update PunkBuster",
+        HoverPbInstall => "Installs PunkBuster into the game's Proton prefix if it is missing (the game's own pbsvc.exe) and updates the client with Even Balance's pbsetup. Windows installers open: accept the EULA and confirm their messages.",
+        PbWorking => "Working… PunkBuster installer windows will open — accept the EULA (\"I Agree\"), press OK / Next / Finish on each message. Downloading pbsetup can take a couple of minutes.",
+        HdrHowToInstall => "How to install PunkBuster:",
+        InstallHintAuto => "  Click \"Install / update PunkBuster\" (or run: bf3-linux-setup --pb-install). It runs the game's own pbsvc.exe in the game's prefix, exactly as Steam's install script does, then updates the client.",
+        HdrPbInstall => "PunkBuster: install",
+        HdrPbUpdate => "PunkBuster: update",
+        PrefixTmpl => "Game prefix: {}",
+        PrefixMissingTmpl => "The game's Proton prefix does not exist yet ({}). Start Battlefield 3 from Steam once, quit, and try again.",
+        NoRunner => "Cannot run Windows programs in the game's prefix: install Protontricks (package or Flatpak com.github.Matoking.protontricks), or start BF3 from Steam once so its Proton is recorded.",
+        PbAlreadyInstalled => "PunkBuster is installed (pb/ folder and PnkBstrA service present).",
+        PbsvcMissing => "The game has no __Installer/punkbuster/redist/pbsvc.exe — verify the game files in Steam.",
+        RunningPbsvc => "Running the game's PunkBuster installer (pbsvc.exe). In its window: \"I Agree\", then \"Next\" (service test), OK, \"Finish\".",
+        PbInstalledOk => "PunkBuster installed: pb/ folder and PnkBstrA service are in place.",
+        PbInstallFailed => "PunkBuster was not installed (EULA declined or the installer failed). See the log file above.",
+        DownloadingPbsetup => "Getting pbsetup.exe from evenbalance.com (their server is slow — up to a few minutes)…",
+        DownloadAttemptFailedTmpl => "Could not download from {}, trying the next address (the file is still checked against its known checksum).",
+        PbsetupUnavailableTmpl => "Could not get a verified pbsetup.exe: {}",
+        PbsetupVerified => "pbsetup.exe v3.8 verified (SHA-256 matches the known release).",
+        RunningPbsetup => "Running pbsetup in the game's prefix. In its windows: \"I Agree\" to the EULA, then OK on each message (first-run check, \"Finished with update\").",
+        RunningPbsetupAccepted => "Running pbsetup in the game's prefix (EULA accepted on the command line). Press OK on each message (first-run check, \"Finished with update\").",
+        RanCommandTmpl => "Command: {}",
+        ExitCodeTmpl => "Exit code: {} (the result is checked from the files below).",
+        LaunchErrorTmpl => "Could not start: {}",
+        RunLogTmpl => "Output saved to: {}",
+        PbUpdatedOkTmpl => "PunkBuster client is up to date: v{}, pbcl.dll is the current module.",
+        PbUpdateUnverifiedTmpl => "pbsetup finished; client is v{}. The online version could not be read, so this could not be confirmed.",
+        PbUpdateNotAppliedTmpl => "The client is still v{} or pbcl.dll is not the current module — the update did not finish (EULA declined, window closed early, or no network).",
+        PbclSizeMismatchTmpl => "Active pbcl.dll is {} bytes, the current client is {} bytes — it is not the current client module.",
+        PnkBstrANotInstalled => "PnkBstrA service is not installed in the game's prefix.",
+        PnkBstrANeverRan => "PnkBstrA: no log yet — the service has not run in this prefix.",
+        PnkBstrBNeverRan => "PnkBstrB: no log yet — normal until the game starts (PnkBstrA starts it on demand).",
+        ServiceLogTmpl => "Service log [{}]: {}",
         ReadFailedTmpl => "{}: read failed: {}",
         WriteFailedTmpl => "{}: write failed: {}",
         DesktopName => "Battlefield 3 Linux Setup",
-        DesktopComment => "Set up Battlefield 3 for Battlelog on Linux: Firefox OS spoof + PunkBuster refresh",
+        DesktopComment => "Set up Battlefield 3 for Battlelog on Linux: Firefox OS spoof + PunkBuster install and update",
         BtnInstallLauncher => "Add to app menu",
         HoverInstallLauncher => "Installs a desktop launcher and icon under ~/.local (no root) so this tool shows up in your application menu",
         LauncherInstalledTmpl => "Added to the application menu: {}",
@@ -256,14 +337,14 @@ fn ru(k: Key) -> &'static str {
     use Key::*;
     match k {
         AppTitle => "Battlefield 3 — настройка для Linux",
-        GuiSubtitle => "Battlelog через подмену ОС в Firefox + обновление PunkBuster. Все изменения обратимы.",
+        GuiSubtitle => "Battlelog через подмену ОС в Firefox + установка и обновление PunkBuster. Все изменения обратимы.",
         GuiHint => "Нажмите «Исправить BF3», чтобы записать подмену ОС и проверить PunkBuster.",
         DotUa => "User-Agent / подмена ОС",
         DotPunkbuster => "PunkBuster",
         BtnFix => "▶  Исправить BF3  (User-Agent + PunkBuster)",
         BtnUndo => "Отменить UA",
         BtnInstallWrapper => "Установить обёртку запуска Steam",
-        HoverInstallWrapper => "Копирует (и пытается прописать) параметры запуска BF3 в Steam, чтобы PunkBuster сам обновлялся при каждом запуске",
+        HoverInstallWrapper => "Копирует (и пытается прописать) параметры запуска BF3 в Steam, чтобы при каждом запуске проверялся PunkBuster и выводилось предупреждение, если он устарел",
         NoteCopiedTmpl => "Параметры запуска скопированы в буфер обмена:\n    {}\n\nВставьте их в Steam → Battlefield 3 → Свойства → Параметры запуска.",
         NoteWrittenAuto => "\n\nЗаписано автоматически в (сначала закройте Steam, иначе он перезапишет файл):",
         NoteCouldNotWrite => "\n\nНе удалось записать автоматически",
@@ -275,6 +356,10 @@ fn ru(k: Key) -> &'static str {
              bf3-linux-setup --setup               выполнить настройку в терминале\n  \
              bf3-linux-setup --ua-off              убрать подмену ОС в Firefox\n  \
              bf3-linux-setup --install-launcher    добавить в меню приложений\n  \
+             bf3-linux-setup --pb-check            только проверить PunkBuster (Firefox не трогается)\n  \
+             bf3-linux-setup --pb-install          установить PunkBuster в префикс игры (+ обновление)\n  \
+             bf3-linux-setup --pb-update           обновить клиент PunkBuster через pbsetup\n      \
+                 с --accept-pb-eula лицензия PunkBuster принимается без её окна\n  \
              bf3-linux-setup --steam-launch -- CMD обёртка запуска (для параметров запуска Steam)\n  \
              bf3-linux-setup --help                эта справка",
         GuiOpenFailedTmpl => "Не удалось открыть графический интерфейс ({}). Попробуйте --setup для терминальной версии.",
@@ -295,7 +380,7 @@ fn ru(k: Key) -> &'static str {
         HdrPunkbuster => "[2] PunkBuster",
         Bf3NotFound => "Battlefield 3 не найдена в ваших библиотеках Steam.",
         GameTmpl => "Игра: {}",
-        PbFolderMissing => "Папка PunkBuster не найдена — античит не установлен?",
+        PbFolderMissing => "PunkBuster для этой игры не установлен (нет папки pb/).",
         NoPbClientDlls => "Клиентские DLL PunkBuster не найдены.",
         InstalledVersionTmpl => "Установленная версия клиента: v{}",
         CheckingOnline => "Проверяю текущую версию на сервере Even Balance…",
@@ -303,24 +388,62 @@ fn ru(k: Key) -> &'static str {
         NewerAvailableTmpl => "Онлайн доступна БОЛЕЕ НОВАЯ версия: v{} (у вас v{}). Обновите PunkBuster.",
         UpToDateTmpl => "Ваш PunkBuster АКТУАЛЕН (последняя онлайн-версия — v{}).",
         PbclLive => "Активный pbcl.dll = новейшая версия, античит работает.",
-        PbclMismatch => "Активный pbcl.dll не совпадает с новейшей локальной DLL — переустановите через pbsetup.",
+        PbclMismatch => "Активный pbcl.dll не совпадает с новейшей локальной DLL — обновите его через pbsetup.",
         HdrHowToUpdate => "Как обновить PunkBuster:",
-        UpdateStep1 => "  1. Скачайте pbsetup.exe с evenbalance.com/downloads/pbsetup/pbsetup.zip → распакуйте в ~/Downloads/",
+        UpdateHintAuto => "  Нажмите «Установить / обновить PunkBuster» (или выполните: bf3-linux-setup --pb-update). Программа скачает pbsetup от Even Balance, проверит его и запустит в префиксе игры.",
+        UpdateManualIntro => "  Вручную, если не получилось:",
+        UpdateStep1Tmpl => "  1. Скачайте {} → распакуйте pbsetup.exe в ~/Downloads/",
         UpdateStep2Tmpl => "  2. protontricks-launch --appid {} ~/Downloads/pbsetup.exe",
-        UpdateStep3 => "  3. В pbsetup: «Add a game» → Battlefield 3 → «Add Game».",
+        UpdateStep3 => "  3. В pbsetup: «Add a Game» → Battlefield 3 → «Add Game», затем «Update PunkBuster».",
         DoneLaunch => "Готово. Запустите BF3 из Steam (Играть), откройте Battlelog, нажмите «Join».",
         CliSetupHeader => "Battlefield 3 — настройка для Linux",
         WrapNoGameCmd => "bf3-linux-setup: после `--` не указана команда запуска игры",
         WrapLaunchFailedTmpl => "bf3-linux-setup: не удалось запустить игру ({}): {}",
-        WrapBf3NotFound => "bf3-linux-setup: установка BF3 не найдена; пропускаю обновление PunkBuster.",
-        WrapNoEvenBalance => "bf3-linux-setup: не удалось связаться с Even Balance; пропускаю обновление PunkBuster.",
-        WrapRefreshedTmpl => "bf3-linux-setup: обновлён файл безопасности PunkBuster → {} (онлайн v{}); PunkBuster автоматически обновится при запуске.",
+        WrapBf3NotFound => "bf3-linux-setup: установка BF3 не найдена; пропускаю проверку PunkBuster.",
+        WrapNoEvenBalance => "bf3-linux-setup: не удалось связаться с Even Balance; пропускаю проверку PunkBuster.",
+        WrapPbsecWrittenTmpl => "bf3-linux-setup: записан актуальный файл безопасности PunkBuster → {} (сам по себе клиент он не обновляет).",
+        WrapStaleTmpl => "Клиент PunkBuster v{} устарел (серверы требуют v{}) и сам не обновится: серверы обновлений PunkBuster для BF3 не работают. Перед заходом на сервер выполните: bf3-linux-setup --pb-update (или «Установить / обновить PunkBuster» в окне настройки), иначе выкинет с сервера.",
+        WrapPbMissing => "PunkBuster для BF3 не установлен. Выполните: bf3-linux-setup --pb-install (или «Установить / обновить PunkBuster» в окне настройки).",
+        NotifyTitle => "Battlefield 3: PunkBuster",
         WrapWriteFailedTmpl => "bf3-linux-setup: не удалось записать pbsec.htm: {}",
         WrapAlreadyCurrent => "bf3-linux-setup: PunkBuster уже актуален; обновление не требуется.",
+        BtnPbInstall => "Установить / обновить PunkBuster",
+        HoverPbInstall => "Ставит PunkBuster в Proton-префикс игры, если его нет (собственным pbsvc.exe игры), и обновляет клиент через pbsetup от Even Balance. Откроются окна установщиков Windows: примите лицензию и подтвердите их сообщения.",
+        PbWorking => "Работаю… Откроются окна установщиков PunkBuster — примите лицензию («I Agree»), нажимайте OK / Next / Finish в каждом сообщении. Скачивание pbsetup может занять пару минут.",
+        HdrHowToInstall => "Как установить PunkBuster:",
+        InstallHintAuto => "  Нажмите «Установить / обновить PunkBuster» (или выполните: bf3-linux-setup --pb-install). Программа запустит собственный pbsvc.exe игры в её префиксе — так же, как это делает установочный сценарий Steam, — а затем обновит клиент.",
+        HdrPbInstall => "PunkBuster: установка",
+        HdrPbUpdate => "PunkBuster: обновление",
+        PrefixTmpl => "Префикс игры: {}",
+        PrefixMissingTmpl => "Proton-префикс игры ещё не создан ({}). Запустите Battlefield 3 из Steam один раз, закройте и повторите.",
+        NoRunner => "Не получается запускать Windows-программы в префиксе игры: установите Protontricks (пакет или Flatpak com.github.Matoking.protontricks) либо запустите BF3 из Steam один раз, чтобы записался её Proton.",
+        PbAlreadyInstalled => "PunkBuster установлен (есть папка pb/ и служба PnkBstrA).",
+        PbsvcMissing => "В игре нет __Installer/punkbuster/redist/pbsvc.exe — проверьте целостность файлов игры в Steam.",
+        RunningPbsvc => "Запускаю установщик PunkBuster из игры (pbsvc.exe). В его окне: «I Agree», затем «Next» (проверка служб), OK, «Finish».",
+        PbInstalledOk => "PunkBuster установлен: папка pb/ и служба PnkBstrA на месте.",
+        PbInstallFailed => "PunkBuster не установлен (лицензия отклонена или установщик завершился с ошибкой). Смотрите файл журнала выше.",
+        DownloadingPbsetup => "Скачиваю pbsetup.exe с evenbalance.com (их сервер медленный — до нескольких минут)…",
+        DownloadAttemptFailedTmpl => "Не удалось скачать с {}, пробую следующий адрес (файл всё равно сверяется с известной контрольной суммой).",
+        PbsetupUnavailableTmpl => "Не удалось получить проверенный pbsetup.exe: {}",
+        PbsetupVerified => "pbsetup.exe v3.8 проверен (SHA-256 совпадает с известным выпуском).",
+        RunningPbsetup => "Запускаю pbsetup в префиксе игры. В его окнах: «I Agree» в лицензии, затем OK в каждом сообщении (проверка при первом запуске, «Finished with update»).",
+        RunningPbsetupAccepted => "Запускаю pbsetup в префиксе игры (лицензия принята ключом командной строки). Нажимайте OK в каждом сообщении (проверка при первом запуске, «Finished with update»).",
+        RanCommandTmpl => "Команда: {}",
+        ExitCodeTmpl => "Код выхода: {} (результат проверяется по файлам ниже).",
+        LaunchErrorTmpl => "Не удалось запустить: {}",
+        RunLogTmpl => "Вывод сохранён в: {}",
+        PbUpdatedOkTmpl => "Клиент PunkBuster актуален: v{}, pbcl.dll — текущий модуль.",
+        PbUpdateUnverifiedTmpl => "pbsetup завершился; клиент — v{}. Онлайн-версию прочитать не удалось, поэтому подтвердить нельзя.",
+        PbUpdateNotAppliedTmpl => "Клиент всё ещё v{} или pbcl.dll — не текущий модуль: обновление не завершилось (лицензия отклонена, окно закрыто раньше времени или нет сети).",
+        PbclSizeMismatchTmpl => "Активный pbcl.dll — {} байт, а текущий клиент — {} байт: это не текущий модуль клиента.",
+        PnkBstrANotInstalled => "Служба PnkBstrA в префиксе игры не установлена.",
+        PnkBstrANeverRan => "PnkBstrA: журнала пока нет — служба в этом префиксе ещё не запускалась.",
+        PnkBstrBNeverRan => "PnkBstrB: журнала пока нет — это нормально до запуска игры (PnkBstrA запускает её по требованию).",
+        ServiceLogTmpl => "Журнал службы [{}]: {}",
         ReadFailedTmpl => "{}: ошибка чтения: {}",
         WriteFailedTmpl => "{}: ошибка записи: {}",
         DesktopName => "Battlefield 3 — настройка для Linux",
-        DesktopComment => "Настройка Battlefield 3 для Battlelog на Linux: подмена ОС в Firefox + обновление PunkBuster",
+        DesktopComment => "Настройка Battlefield 3 для Battlelog на Linux: подмена ОС в Firefox + установка и обновление PunkBuster",
         BtnInstallLauncher => "Добавить в меню приложений",
         HoverInstallLauncher => "Ставит ярлык и иконку в ~/.local (без root), чтобы инструмент появился в меню приложений",
         LauncherInstalledTmpl => "Добавлено в меню приложений: {}",

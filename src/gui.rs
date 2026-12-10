@@ -7,6 +7,7 @@ use crate::consts::BF3_APPID;
 use crate::i18n::{t, tf, Key};
 use crate::{launcher, steam_launch, uninstall};
 use eframe::egui::{self, Color32, RichText};
+use std::sync::mpsc;
 
 // ── Steam-dark palette (ported from the Python `ST` dict) ──────────────
 const BG: Color32 = Color32::from_rgb(0x1b, 0x28, 0x38);
@@ -30,6 +31,14 @@ fn level_color(level: Level) -> Color32 {
     }
 }
 
+/// Messages from the PunkBuster worker thread.
+enum PbEvent {
+    /// One log line, sent as soon as it is written.
+    Line(Level, String),
+    /// The action finished with this overall status.
+    Done(Status),
+}
+
 #[derive(Default)]
 pub struct Bf3App {
     lines: Vec<(Level, String)>,
@@ -40,6 +49,9 @@ pub struct Bf3App {
     confirm_uninstall: bool,
     /// Checkbox in that dialog: also undo the Firefox OS spoof.
     undo_ua_on_uninstall: bool,
+    /// A PunkBuster install/update running on a worker thread (it blocks
+    /// while the Windows installer windows are open).
+    pb_job: Option<mpsc::Receiver<PbEvent>>,
 }
 
 impl Bf3App {
@@ -66,6 +78,57 @@ impl Bf3App {
         self.ua_status = Some(ua);
         self.pb_status = Some(pb);
         self.absorb(log);
+    }
+
+    /// Start "Install / update PunkBuster" on a worker thread.
+    fn start_pb_install(&mut self, ctx: &egui::Context) {
+        if self.pb_job.is_some() {
+            return;
+        }
+        self.lines.clear();
+        self.push_plain(Level::Info, t(Key::PbWorking));
+        let (tx, rx) = mpsc::channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            // Lines are streamed so the window shows which installer step is
+            // waiting for a click.
+            let line_tx = tx.clone();
+            let line_ctx = ctx.clone();
+            let mut log = Log::live(move |line| {
+                let _ = line_tx.send(PbEvent::Line(line.level, line.text.clone()));
+                line_ctx.request_repaint();
+            });
+            // The EULA is accepted in pbsetup's own window, never silently.
+            let status = actions::do_pb_install(&mut log, false);
+            let _ = tx.send(PbEvent::Done(status));
+            ctx.request_repaint();
+        });
+        self.pb_job = Some(rx);
+    }
+
+    /// Take the worker's lines and, at the end, its status.
+    fn poll_pb_job(&mut self) {
+        let Some(rx) = &self.pb_job else {
+            return;
+        };
+        let mut finished = false;
+        loop {
+            match rx.try_recv() {
+                Ok(PbEvent::Line(level, text)) => self.lines.push((level, text)),
+                Ok(PbEvent::Done(status)) => {
+                    self.pb_status = Some(status);
+                    finished = true;
+                }
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    finished = true;
+                    break;
+                }
+            }
+        }
+        if finished {
+            self.pb_job = None;
+        }
     }
 
     fn run_undo(&mut self) {
@@ -201,6 +264,8 @@ impl eframe::App for Bf3App {
         visuals.widgets.inactive.weak_bg_fill = CARD;
         visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x39, 0x58, 0x72);
         ctx.set_visuals(visuals);
+        self.poll_pb_job();
+        let busy = self.pb_job.is_some();
 
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.add_space(6.0);
@@ -226,7 +291,7 @@ impl eframe::App for Bf3App {
                 let fix = egui::Button::new(RichText::new(t(Key::BtnFix)).color(TEXT).strong())
                     .fill(GREEN)
                     .min_size(egui::vec2(0.0, 34.0));
-                if ui.add(fix).clicked() {
+                if ui.add_enabled(!busy, fix).clicked() {
                     self.run_fix();
                 }
                 if ui
@@ -234,6 +299,20 @@ impl eframe::App for Bf3App {
                     .clicked()
                 {
                     self.run_undo();
+                }
+            });
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                let pb = egui::Button::new(RichText::new(t(Key::BtnPbInstall)).color(TEXT));
+                if ui
+                    .add_enabled(!busy, pb)
+                    .on_hover_text(t(Key::HoverPbInstall))
+                    .clicked()
+                {
+                    self.start_pb_install(ctx);
+                }
+                if busy {
+                    ui.spinner();
                 }
             });
             ui.add_space(4.0);

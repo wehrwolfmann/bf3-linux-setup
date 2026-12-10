@@ -1,8 +1,6 @@
 //! PunkBuster logic: locate the BF3 install, read the installed client version,
-//! read the current version from Even Balance, and refresh the security file so
-//! PunkBuster self-updates on the next game start. Ported from the reference
-//! Python (`steam_libraries`, `find_bf3`, `punkbuster_latest_online`,
-//! `punkbuster_status`) plus the new launch-wrapper refresh step.
+//! read the current version from Even Balance, and refresh the security file.
+//! Installing and updating the client itself lives in `pbsetup`.
 
 use crate::consts::PB_SEC_URL;
 use std::fs;
@@ -75,28 +73,48 @@ pub fn find_bf3_in(home: &Path) -> Option<PathBuf> {
     None
 }
 
-/// Locate BF3 for the current user.
+/// Locate BF3 for the current user. `BF3_GAME_DIR` overrides the Steam
+/// library search (non-Steam installs, testing on a copy).
 pub fn find_bf3() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("BF3_GAME_DIR").filter(|v| !v.is_empty()) {
+        let dir = PathBuf::from(dir);
+        return dir.is_dir().then_some(dir);
+    }
     home_dir().and_then(|h| find_bf3_in(&h))
 }
 
-/// Highest client (pbcl) version advertised by Even Balance, parsed from the
-/// "F C <variant> <version>" lines of `pbsec.htm`. Returns `None` if no such
-/// line is present.
-pub fn parse_pbsec_client_version(text: &str) -> Option<u32> {
-    let mut best: Option<u32> = None;
+/// PunkBuster platform variant of BF3's client: `W` = 32-bit Windows `.dll`
+/// (BF3 is a 32-bit game). `V` is the 64-bit `.d64`, `L`/`M` Linux and Mac.
+pub const BF3_PB_VARIANT: &str = "W";
+
+/// One `F C <variant> <version> <size> <md5> <md5>` line of `pbsec.htm`: the
+/// current client (pbcl) release for a platform variant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClientRelease {
+    pub version: u32,
+    /// File size in bytes (the hex field after the version), when it parses.
+    /// Only meaningful for the Windows variants; `L`/`M` carry a placeholder.
+    pub size: Option<u64>,
+}
+
+/// The current client release for `variant`, parsed from the
+/// `F C <variant> <version> <size-hex> …` lines of `pbsec.htm`. If the variant
+/// is listed more than once the highest version wins. `None` if absent.
+pub fn parse_pbsec_client(text: &str, variant: &str) -> Option<ClientRelease> {
+    let mut best: Option<ClientRelease> = None;
     for line in text.lines() {
         let tokens: Vec<&str> = line.split_whitespace().collect();
-        // Find an "F C <single-alnum> <number>" run anywhere in the line
+        // Find an "F C <variant> <number> [size]" run anywhere in the line
         // (real lines are prefixed with an HTML "<p>" tag).
-        for w in tokens.windows(4) {
-            if w[0] == "F"
-                && w[1] == "C"
-                && w[2].len() == 1
-                && w[2].chars().all(|c| c.is_ascii_alphanumeric())
-            {
-                if let Ok(v) = w[3].parse::<u32>() {
-                    best = Some(best.map_or(v, |b| b.max(v)));
+        for (i, w) in tokens.windows(4).enumerate() {
+            if w[0] == "F" && w[1] == "C" && w[2].eq_ignore_ascii_case(variant) {
+                if let Ok(version) = w[3].parse::<u32>() {
+                    let size = tokens
+                        .get(i + 4)
+                        .and_then(|s| u64::from_str_radix(s, 16).ok());
+                    if best.is_none_or(|b| version > b.version) {
+                        best = Some(ClientRelease { version, size });
+                    }
                 }
             }
         }
@@ -106,9 +124,9 @@ pub fn parse_pbsec_client_version(text: &str) -> Option<u32> {
 
 /// Fetch and parse the current online client version. `None` on any network or
 /// parse failure (callers must degrade gracefully, never block).
-pub fn punkbuster_latest_online() -> Option<u32> {
+pub fn punkbuster_latest_online() -> Option<ClientRelease> {
     let body = fetch_pbsec()?;
-    parse_pbsec_client_version(&body)
+    parse_pbsec_client(&body, BF3_PB_VARIANT)
 }
 
 /// Download the raw `pbsec.htm` text (latin-1 tolerant). `None` on failure.
@@ -170,10 +188,18 @@ pub fn pbcl_matches_newest(bf3: &Path, newest_file: &Path) -> bool {
     }
 }
 
-/// Write fresh security data into `<bf3>/pb/pbsec.htm` so PunkBuster pulls the
-/// latest auto-update info from the PB servers on the next launch. This is the
-/// exact mechanism Even Balance documents on the page itself. Returns the path
-/// written on success.
+/// Size of the active client module `<bf3>/pb/pbcl.dll`, if present.
+pub fn pbcl_size(bf3: &Path) -> Option<u64> {
+    fs::metadata(bf3.join("pb/pbcl.dll")).ok().map(|m| m.len())
+}
+
+/// Write fresh security data into `<bf3>/pb/pbsec.htm`, as the page itself
+/// tells players to do. This only refreshes the list of servers and file
+/// hashes PunkBuster trusts; it does **not** update the client by itself. The
+/// in-game auto-update would fetch the new client from BF3's PB master
+/// servers listed in that file, and those (`BF31`/`BF32.EVENBALANCE.COM`) no
+/// longer resolve — an outdated client has to be updated with pbsetup.
+/// Returns the path written on success.
 pub fn refresh_pbsec_file(bf3: &Path, body: &str) -> std::io::Result<PathBuf> {
     let pb = bf3.join("pb");
     fs::create_dir_all(&pb)?;
@@ -203,6 +229,11 @@ mod tests {
     // Real captured copy of the Even Balance page (read-only network snapshot).
     const PBSEC_SAMPLE: &str = include_str!("../tests/fixtures/pbsec_sample.htm");
 
+    /// BF3's (variant W) client version, as the callers read it.
+    fn parse_pbsec_client_version(text: &str) -> Option<u32> {
+        parse_pbsec_client(text, BF3_PB_VARIANT).map(|r| r.version)
+    }
+
     #[test]
     fn parses_client_version_from_real_sample() {
         // The live page's client (F C) lines are all v2352.
@@ -210,19 +241,49 @@ mod tests {
     }
 
     #[test]
-    fn parses_client_version_picks_max() {
+    fn parses_windows_client_with_size_from_real_sample() {
+        // F C W 2352 F8590 → 1017232 bytes, the size of wc002352.dll.
+        assert_eq!(
+            parse_pbsec_client(PBSEC_SAMPLE, "W"),
+            Some(ClientRelease {
+                version: 2352,
+                size: Some(1_017_232)
+            })
+        );
+    }
+
+    #[test]
+    fn version_comes_from_the_windows_variant_only() {
+        // A newer Linux/64-bit client must not mask an outdated 32-bit one.
         let text = "\
 <p> F A W 1386 E000 ...
-<p> F C L 2352 11 ...
-<p> F C W 2400 F8590 ...
+<p> F C L 2400 11 ...
+<p> F C V 2401 A3800 ...
+<p> F C W 2352 F8590 ...
 <p> F S V 1903 AFE1C ...
 ";
-        assert_eq!(parse_pbsec_client_version(text), Some(2400));
+        assert_eq!(parse_pbsec_client_version(text), Some(2352));
+        assert_eq!(parse_pbsec_client(text, "V").unwrap().version, 2401);
+        // Two W lines: the higher version wins.
+        let two = "<p> F C W 2352 F8590 x\n<p> F C W 2360 10 x\n";
+        assert_eq!(
+            parse_pbsec_client(two, "W"),
+            Some(ClientRelease {
+                version: 2360,
+                size: Some(16)
+            })
+        );
+        // A size field that is not hex leaves the size unknown.
+        assert_eq!(
+            parse_pbsec_client("<p> F C W 2352 zz\n", "W").unwrap().size,
+            None
+        );
     }
 
     #[test]
     fn no_client_line_returns_none() {
         assert_eq!(parse_pbsec_client_version("<p> F A L 1386 11 ...\n"), None);
+        assert_eq!(parse_pbsec_client_version("<p> F C L 2352 11 ...\n"), None);
         assert_eq!(parse_pbsec_client_version("random text"), None);
     }
 
@@ -305,7 +366,11 @@ mod tests {
     #[test]
     #[ignore = "hits the live Even Balance server; run with --ignored"]
     fn live_online_version_is_sane() {
-        let v = punkbuster_latest_online().expect("network fetch failed");
-        assert!(v >= 2352, "unexpectedly low online version: {v}");
+        let r = punkbuster_latest_online().expect("network fetch failed");
+        assert!(r.version >= 2352, "unexpectedly low online version: {r:?}");
+        assert!(
+            r.size.is_some_and(|s| s > 100_000),
+            "no plausible size: {r:?}"
+        );
     }
 }

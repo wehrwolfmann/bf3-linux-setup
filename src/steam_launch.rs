@@ -1,6 +1,6 @@
 //! Building the Steam launch-options wrapper string and writing it into Steam's
 //! per-user `localconfig.vdf` for the BF3 app. This is a NEW capability beyond
-//! the Python tool: it makes PunkBuster refresh itself on every launch.
+//! the Python tool: every launch checks PunkBuster before the game starts.
 
 use crate::i18n::{tf, Key};
 use std::fs;

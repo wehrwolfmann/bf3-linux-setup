@@ -5,6 +5,9 @@
 //!   --steam-launch -- CMD...   → headless launch wrapper (goes in Steam)
 //!   --setup                    → run the setup in the terminal
 //!   --ua-off                   → remove the Firefox OS spoof
+//!   --pb-check                 → only check PunkBuster (no Firefox changes)
+//!   --pb-install / --pb-update → install / update PunkBuster in the prefix
+//!     (+ --accept-pb-eula)
 //!   --help                     → usage
 
 mod actions;
@@ -13,12 +16,14 @@ mod firefox;
 mod gui;
 mod i18n;
 mod launcher;
+mod pbsetup;
+mod prefix;
 mod punkbuster;
 mod steam_launch;
 mod uninstall;
 mod wrapper;
 
-use actions::{Level, Log};
+use actions::{Level, Line, Log};
 use i18n::{t, tf, Key};
 use std::io::IsTerminal;
 use std::process::ExitCode;
@@ -63,6 +68,31 @@ fn main() -> ExitCode {
             render_terminal(&log);
             ExitCode::SUCCESS
         }
+        // Only the PunkBuster check of --setup, without touching Firefox.
+        Some("--pb-check") => {
+            let mut log = Log::new();
+            let status = actions::do_punkbuster(&mut log);
+            render_terminal(&log);
+            match status {
+                actions::Status::Ok => ExitCode::SUCCESS,
+                actions::Status::Warn => ExitCode::from(1),
+            }
+        }
+        // Same as the GUI's "Install / update PunkBuster" button.
+        Some("--pb-install") | Some("--pb-update") => {
+            let accept = args.iter().any(|a| a == "--accept-pb-eula");
+            // Printed as it goes: the installers keep it busy for minutes.
+            let mut log = Log::live(print_line);
+            let status = if args[0] == "--pb-install" {
+                actions::do_pb_install(&mut log, accept)
+            } else {
+                actions::do_pb_update(&mut log, accept)
+            };
+            match status {
+                actions::Status::Ok => ExitCode::SUCCESS,
+                actions::Status::Warn => ExitCode::from(1),
+            }
+        }
         // Same as the GUI's "Add to app menu" button, for people who install
         // the released binary from a terminal and never open the window.
         Some("--install-launcher") => {
@@ -99,21 +129,26 @@ fn print_usage() {
 
 /// Print a [`Log`] to the terminal, colourised when stdout is a TTY.
 fn render_terminal(log: &Log) {
-    let tty = std::io::stdout().is_terminal();
     for line in &log.lines {
-        let (code, prefix) = match line.level {
-            Level::Header => ("34", ""),
-            Level::Ok => ("32", "✔ "),
-            Level::Warn => ("33", "! "),
-            Level::Info => ("2", "· "),
-            Level::Plain => ("", ""),
-        };
-        let indent = matches!(line.level, Level::Ok | Level::Warn | Level::Info);
-        let body = format!("{}{}{}", if indent { "  " } else { "" }, prefix, line.text);
-        if tty && !code.is_empty() {
-            println!("\x1b[{code}m{body}\x1b[0m");
-        } else {
-            println!("{body}");
-        }
+        print_line(line);
+    }
+}
+
+/// Print one log line, colourised when stdout is a TTY.
+fn print_line(line: &Line) {
+    let tty = std::io::stdout().is_terminal();
+    let (code, prefix) = match line.level {
+        Level::Header => ("34", ""),
+        Level::Ok => ("32", "✔ "),
+        Level::Warn => ("33", "! "),
+        Level::Info => ("2", "· "),
+        Level::Plain => ("", ""),
+    };
+    let indent = matches!(line.level, Level::Ok | Level::Warn | Level::Info);
+    let body = format!("{}{}{}", if indent { "  " } else { "" }, prefix, line.text);
+    if tty && !code.is_empty() {
+        println!("\x1b[{code}m{body}\x1b[0m");
+    } else {
+        println!("{body}");
     }
 }
