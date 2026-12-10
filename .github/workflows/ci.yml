@@ -97,3 +97,35 @@ jobs:
           docker run --rm -v "$PWD:/repo:ro" --workdir /repo \
             docker.io/rhysd/actionlint:1.7.12@sha256:9d36088643581e728c969f35141f88139fec77280b2be23c1f66f8e40e1025e7 \
             -color
+
+  packaging:
+    name: Packaging files
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libssl-dev pkg-config \
+            desktop-file-utils appstream shellcheck
+
+      - name: shellcheck
+        run: |
+          shellcheck -x packaging/ci/run packaging/ci/inside
+          shellcheck -s bash -e SC2034,SC2154,SC2164 packaging/arch/PKGBUILD
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: test
+
+      # The packages ship the menu entry the program writes itself.
+      - name: Menu entry and AppStream metadata
+        run: |
+          cargo build --locked
+          home=$(mktemp -d)
+          HOME=$home target/debug/bf3-linux-setup --install-launcher
+          desktop-file-validate "$home/.local/share/applications/bf3-linux-setup.desktop"
+          appstreamcli validate --no-net packaging/*.metainfo.xml

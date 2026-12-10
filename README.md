@@ -115,6 +115,22 @@ chmod +x bf3-linux-setup
 The binary is fully static against system GUI libraries (it uses its own
 renderer), so there are no GTK/Qt dependencies to install.
 
+### Packages
+
+Each release also has packages that add the program to the application menu
+and install the libraries it needs:
+
+| System                                   | File                                         |
+| ---------------------------------------- | -------------------------------------------- |
+| Debian 13, Ubuntu 24.04 and newer        | `bf3-linux-setup_X.Y.Z-1_amd64.deb`          |
+| Fedora, openSUSE Tumbleweed              | `bf3-linux-setup-X.Y.Z-1.x86_64.rpm`         |
+| Arch Linux                               | `bf3-linux-setup-X.Y.Z-1-x86_64.pkg.tar.zst` |
+| any other (no install, needs FUSE)       | `bf3-linux-setup-vX.Y.Z-x86_64.AppImage`     |
+
+The Arch package is built from [`packaging/arch/PKGBUILD`](packaging/arch/PKGBUILD).
+The AppImage and the plain binary use the system's OpenSSL 3; on Fedora 45 and
+newer, which default to OpenSSL 4, install `openssl3-libs` first.
+
 ### Steam Deck / Steam Machine
 
 Switch to Desktop Mode. The system image is immutable, but this binary needs

@@ -18,8 +18,18 @@ All notable changes to bf3-linux-setup. The format follows
 - The service logs of PunkBuster in the game's prefix are shown after a check.
 - `BF3_GAME_DIR`, `BF3_WINE_PREFIX`, `BF3_COMPAT_DATA` and `BF3_LANG` override
   where the tool looks and which language it speaks.
+- Packages for Debian and Ubuntu (.deb), Fedora and openSUSE (.rpm), Arch Linux
+  (.pkg.tar.zst, and a PKGBUILD in the repository) and an AppImage, each with a
+  menu entry and icon.
 - CI checks formatting, Clippy and the tests of every push and pull request,
   and builds the release files from the version tag.
+
+### Fixed
+- Started from an AppImage, the menu entry and the Steam launch options point
+  at the AppImage instead of its temporary mount.
+- The menu entry works when the program sits in a folder with a space or
+  another special character in its name: `Exec=` is quoted as the Desktop
+  Entry spec asks.
 
 ### Changed
 - The PunkBuster check reads the `F C W` line of `pbsec.htm` — the 32-bit

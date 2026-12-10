@@ -1,0 +1,392 @@
+#!/usr/bin/env bash
+# The container side of packaging/ci/run: `inside build` makes the files of the
+# kind $NAME in /out/$NAME, `inside test` installs one of them into this
+# (clean) container of the target $NAME and checks it. Mounts: /src the tree
+# (read-only), /repo.git the same commit as a bare repository, /dl the shared
+# download cache, /work the build directory, /out the results.
+set -euo pipefail
+
+: "${NAME:?}" "${JOBS:=4}"
+SRC=/src
+OUT=/out
+DL=/dl
+APP=bf3-linux-setup
+ARCH=x86_64
+
+# Pinned downloads: name|url|sha256.
+PINS=(
+  "rustup-init|https://static.rust-lang.org/rustup/archive/1.29.0/x86_64-unknown-linux-gnu/rustup-init|4acc9acc76d5079515b46346a485974457b5a79893cfb01112423c89aeb5aa10"
+  "appimagetool-x86_64.AppImage|https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage|ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
+  "runtime-x86_64|https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64|2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"
+)
+
+# Libraries the window loads with dlopen (eframe/winit/glutin): no ELF file
+# names them, so every package lists them by hand. Checked after each install.
+DLOPEN_SONAMES=(libEGL.so.1 libGL.so.1 libwayland-client.so.0 libwayland-egl.so.1
+  libxkbcommon.so.0 libxkbcommon-x11.so.0 libxcb.so.1 libX11.so.6 libX11-xcb.so.1
+  libXcursor.so.1 libXi.so.6 libXrender.so.1)
+DEB_RUNTIME=(libegl1 libgl1 libwayland-client0 libwayland-egl1 libxkbcommon0
+  libxkbcommon-x11-0 libxcb1 libx11-6 libx11-xcb1 libxcursor1 libxi6 libxrender1
+  hicolor-icon-theme)
+
+retry() {
+  local n
+  for n in 1 2 3; do
+    "$@" && return 0
+    echo "attempt $n of 3 failed: $*" >&2
+    sleep 15
+  done
+  return 1
+}
+
+info() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
+die() { printf '\033[1;31mci/inside:\033[0m %s\n' "$*" >&2; exit 1; }
+
+# The release version: the tag (v1.3.0 -> 1.3.0) or Cargo.toml.
+version() {
+  local v=${BF3_VERSION:-}
+  v=${v#v}
+  [[ -n $v ]] || v=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$SRC/Cargo.toml" | head -n1)
+  [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "not a release version: '$v'"
+  echo "$v"
+}
+
+fetch_pinned() { # name -> path of the verified file in /dl/tools
+  local pin name url sum f
+  for pin in "${PINS[@]}"; do
+    IFS='|' read -r name url sum <<< "$pin"
+    [[ $name == "$1" ]] || continue
+    f=$DL/tools/$name
+    mkdir -p "$DL/tools"
+    if [[ ! -f $f ]] || ! echo "$sum  $f" | sha256sum -c --status -; then
+      curl -fsSL --retry 3 -o "$f.part" "$url" >&2
+      echo "$sum  $f.part" | sha256sum -c --status - || die "checksum mismatch: $url"
+      mv "$f.part" "$f"
+    fi
+    echo "$f"
+    return 0
+  done
+  die "no pin for $1"
+}
+
+apt_install() {
+  export DEBIAN_FRONTEND=noninteractive
+  retry apt-get update -qq
+  retry apt-get install -y -qq --no-install-recommends "$@" > /dev/null
+}
+
+# The binary every package but Arch's is made of.
+binary() {
+  local f=$OUT/binary/$APP-$ARCH
+  [[ -x $f ]] || die "$f is missing: run 'packaging/ci/run build binary' first"
+  echo "$f"
+}
+
+# --------------------------------------------------------------------------
+# Build
+# --------------------------------------------------------------------------
+
+build_binary() {
+  local ver pkg
+  ver=$(version)
+  apt_install build-essential pkg-config libssl-dev curl ca-certificates
+  export RUSTUP_HOME=$DL/rustup CARGO_HOME=$DL/cargo
+  if [[ ! -x $CARGO_HOME/bin/cargo ]]; then
+    install -m755 "$(fetch_pinned rustup-init)" /tmp/rustup-init
+    /tmp/rustup-init -y -q --no-modify-path --profile minimal --default-toolchain stable
+  fi
+  export PATH="$CARGO_HOME/bin:$PATH"
+  # A failed update keeps the toolchain already there (a network hiccup).
+  rustup update stable --no-self-update > /dev/null || echo "rustup update failed, keeping $(rustc --version)"
+  info "cargo build ($(rustc --version))"
+  cargo build --locked --release --jobs "$JOBS" \
+    --manifest-path "$SRC/Cargo.toml" --target-dir /work/target
+
+  rm -rf "${OUT:?}/binary"
+  mkdir -p "$OUT/binary"
+  pkg=$APP-v$ver-$ARCH
+  rm -rf "/work/$pkg"
+  mkdir -p "/work/$pkg"
+  install -m755 /work/target/release/$APP "/work/$pkg/$APP"
+  cp "$SRC/README.md" "$SRC/LICENSE" "$SRC/NOTICE" "/work/$pkg/"
+  "/work/$pkg/$APP" --help > /dev/null
+  # The archive keeps the executable bit, so a file manager can start the
+  # program straight after unpacking; a bare download loses it.
+  tar -czf "$OUT/binary/$pkg.tar.gz" --owner=0 --group=0 -C /work "$pkg"
+  install -m755 /work/target/release/$APP "$OUT/binary/$APP-$ARCH"
+}
+
+# The files every package installs, under $1: the program, the menu entry and
+# icon it installs itself ("Add to app menu") with the command on PATH, the
+# AppStream metadata and the documentation.
+stage() {
+  local dest=$1 bin home
+  bin=$(binary)
+  install -Dm755 "$bin" "$dest/usr/bin/$APP"
+  home=$(mktemp -d)
+  HOME=$home "$bin" --install-launcher > /dev/null
+  install -d "$dest/usr/share/applications" "$dest/usr/share/icons/hicolor/scalable/apps"
+  sed 's/^Exec=.*/Exec=bf3-linux-setup/' "$home/.local/share/applications/$APP.desktop" \
+    > "$dest/usr/share/applications/$APP.desktop"
+  install -m644 "$home/.local/share/icons/hicolor/scalable/apps/$APP.svg" \
+    "$dest/usr/share/icons/hicolor/scalable/apps/"
+  rm -rf "$home"
+  install -Dm644 "$SRC/packaging/io.github.wehrwolfmann.bf3_linux_setup.metainfo.xml" \
+    -t "$dest/usr/share/metainfo"
+  install -Dm644 "$SRC/README.md" "$SRC/CHANGELOG.md" -t "$dest/usr/share/doc/$APP"
+  desktop-file-validate "$dest/usr/share/applications/$APP.desktop"
+  appstreamcli validate --no-net "$dest/usr/share/metainfo/"*.metainfo.xml
+}
+
+build_deb() {
+  local ver st shlibs runtime
+  ver=$(version)
+  apt_install dpkg-dev desktop-file-utils appstream libssl3t64
+  st=/work/stage
+  rm -rf "$st" && mkdir -p "$st"
+  stage "$st"
+  install -Dm644 "$SRC/NOTICE" -t "$st/usr/share/doc/$APP"
+  cat > "$st/usr/share/doc/$APP/copyright" << 'EOF'
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: bf3-linux-setup
+Source: https://github.com/wehrwolfmann/bf3-linux-setup
+
+Files: *
+Copyright: 2026 Alexander Berg ("Wehrwolfmann")
+License: Apache-2.0
+ On Debian systems the full text of the Apache License 2.0 is in
+ /usr/share/common-licenses/Apache-2.0. See also NOTICE in this directory.
+EOF
+  # Library dependencies of the binary (libc6, libgcc-s1, libssl3t64).
+  mkdir -p /work/shlibs/debian
+  printf 'Source: %s\n\nPackage: %s\nArchitecture: amd64\n' "$APP" "$APP" > /work/shlibs/debian/control
+  shlibs=$(cd /work/shlibs && dpkg-shlibdeps -O "$st/usr/bin/$APP" | sed -n 's/^shlibs:Depends=//p')
+  [[ -n $shlibs ]] || die "dpkg-shlibdeps found nothing"
+  runtime=$(printf '%s, ' "${DEB_RUNTIME[@]}")
+  install -d "$st/DEBIAN"
+  cat > "$st/DEBIAN/control" << EOF
+Package: $APP
+Version: $ver-1
+Architecture: amd64
+Maintainer: Alexander Berg (Wehrwolfmann) <256216494+wehrwolfmann@users.noreply.github.com>
+Installed-Size: $(du -sk --exclude=DEBIAN "$st" | cut -f1)
+Depends: $shlibs, ${runtime%, }
+Recommends: libgl1-mesa-dri, ca-certificates
+Suggests: firefox | firefox-esr, protontricks, libnotify-bin
+Section: games
+Priority: optional
+Homepage: https://github.com/wehrwolfmann/bf3-linux-setup
+Description: set up Battlefield 3 (Steam/Proton) for Battlelog on Linux
+ Battlefield 3 is started from the Battlelog website, which refuses a Linux
+ browser, and its servers kick players with an outdated PunkBuster. This tool
+ sets Firefox up so that Battlelog sees Windows, and installs and updates
+ PunkBuster in the game's Proton prefix. Every change can be undone.
+EOF
+  rm -rf "${OUT:?}/deb"
+  mkdir -p "$OUT/deb"
+  dpkg-deb --root-owner-group -Zxz -b "$st" "$OUT/deb/${APP}_$ver-1_amd64.deb"
+  dpkg-deb -I "$OUT/deb/${APP}_$ver-1_amd64.deb"
+}
+
+build_rpm() {
+  local ver top st so
+  ver=$(version)
+  # The binary runs here to write the menu entry. Fedora 45 moved to OpenSSL 4;
+  # libssl.so.3 comes from its compatibility package (openssl3-libs), which
+  # the rpm's own soname dependency pulls in on a user's system too.
+  retry dnf -y -q install --setopt=install_weak_deps=False rpm-build desktop-file-utils appstream \
+    'libssl.so.3()(64bit)'
+  top=/work/rpm
+  rm -rf "$top" && mkdir -p "$top"/{SPECS,RPMS,BUILD,BUILDROOT}
+  st=/work/stage
+  rm -rf "$st" && mkdir -p "$st"
+  stage "$st"
+  install -Dm644 "$SRC/LICENSE" "$SRC/NOTICE" -t "$st/usr/share/licenses/$APP"
+  {
+    echo "Name: $APP"
+    echo "Version: $ver"
+    echo "Release: 1"
+    echo "Summary: Set up Battlefield 3 (Steam/Proton) for Battlelog on Linux"
+    echo "License: Apache-2.0"
+    echo "URL: https://github.com/wehrwolfmann/bf3-linux-setup"
+    echo "BuildArch: $ARCH"
+    # By soname, so the same package fits Fedora and openSUSE, whose packages
+    # of these libraries have different names. libc, libgcc_s and libssl are
+    # found by rpm's own ELF scan.
+    for so in "${DLOPEN_SONAMES[@]}"; do echo "Requires: $so()(64bit)"; done
+    echo "Requires: hicolor-icon-theme"
+    echo "Suggests: protontricks"
+    # The binary is built and stripped by cargo: no debug package, no brp scripts.
+    echo '%global debug_package %{nil}'
+    echo '%global __os_install_post %{nil}'
+    echo '%define _build_id_links none'
+    echo '%description'
+    echo "Battlefield 3 is started from the Battlelog website, which refuses a Linux"
+    echo "browser, and its servers kick players with an outdated PunkBuster. This tool"
+    echo "sets Firefox up so that Battlelog sees Windows, and installs and updates"
+    echo "PunkBuster in the game's Proton prefix. Every change can be undone."
+    echo '%install'
+    echo "cp -a $st/. %{buildroot}/"
+    echo '%files'
+    echo "/usr/bin/$APP"
+    echo "/usr/share/applications/$APP.desktop"
+    echo "/usr/share/icons/hicolor/scalable/apps/$APP.svg"
+    echo "/usr/share/metainfo/io.github.wehrwolfmann.bf3_linux_setup.metainfo.xml"
+    echo "%doc /usr/share/doc/$APP"
+    echo "%license /usr/share/licenses/$APP"
+  } > "$top/SPECS/$APP.spec"
+  rpmbuild --quiet -bb --define "_topdir $top" "$top/SPECS/$APP.spec"
+  rm -rf "${OUT:?}/rpm"
+  mkdir -p "$OUT/rpm"
+  cp "$top/RPMS/$ARCH/$APP-$ver-1.$ARCH.rpm" "$OUT/rpm/"
+  rpm -qp --requires "$OUT/rpm/$APP-$ver-1.$ARCH.rpm"
+}
+
+build_appimage() {
+  local ver dir tool runtime image
+  ver=$(version)
+  apt_install curl ca-certificates file desktop-file-utils appstream libssl3t64
+  tool=$(fetch_pinned appimagetool-x86_64.AppImage)
+  runtime=$(fetch_pinned runtime-x86_64)
+  dir=/work/AppDir
+  rm -rf "$dir" && mkdir -p "$dir"
+  stage "$dir"
+  install -Dm644 "$SRC/LICENSE" "$SRC/NOTICE" -t "$dir/usr/share/licenses/$APP"
+  cp "$dir/usr/share/applications/$APP.desktop" "$dir/"
+  cp "$dir/usr/share/icons/hicolor/scalable/apps/$APP.svg" "$dir/"
+  ln -s "$APP.svg" "$dir/.DirIcon"
+  # The program itself is the entry point; the runtime sets $APPIMAGE, which
+  # the menu entry and the Steam launch options then point at.
+  ln -s "usr/bin/$APP" "$dir/AppRun"
+  rm -rf "${OUT:?}/appimage"
+  mkdir -p "$OUT/appimage"
+  image=$OUT/appimage/$APP-v$ver-$ARCH.AppImage
+  install -m755 "$tool" /work/appimagetool
+  # No FUSE in a container: the tool runs from its extracted copy.
+  (cd /work && APPIMAGE_EXTRACT_AND_RUN=1 ARCH=$ARCH ./appimagetool --no-appstream \
+    --runtime-file "$runtime" "$dir" "$image")
+  chmod 755 "$image"
+}
+
+build_arch() {
+  local ver rev d
+  ver=$(version)
+  rev=$(cat "$SRC/.ci-source-commit")
+  sed -i "s|^#\?CacheDir.*|CacheDir = $DL/pkgcache-arch/|" /etc/pacman.conf
+  mkdir -p "$DL/pkgcache-arch"
+  retry pacman -Syu --noconfirm --needed base-devel git rust > /dev/null
+  # shellcheck disable=SC2046
+  retry pacman -S --noconfirm --needed $(cd "$SRC/packaging/arch" \
+    && bash -c '. ./PKGBUILD; printf "%s\n" "${depends[@]}"' | sed -E 's/[<>=].*//') > /dev/null
+  id builder > /dev/null 2>&1 || useradd -m builder
+  d=/work/makepkg
+  rm -rf "$d" && mkdir -p "$d" "$DL/makepkg-src" "$DL/cargo-arch"
+  cp "$SRC/packaging/arch/PKGBUILD" "$d/"
+  # The tree being built instead of the release tag.
+  sed -i -e "s/^pkgver=.*/pkgver=$ver/" \
+    -e "s|\"\$pkgname::git+\$url.git#tag=v\$pkgver\"|\"\$pkgname::git+file:///repo.git#commit=$rev\"|" \
+    "$d/PKGBUILD"
+  grep -q "git+file:///repo.git#commit=$rev" "$d/PKGBUILD" || die "the source line of PKGBUILD changed"
+  chown -R builder "$d" "$DL/makepkg-src" "$DL/cargo-arch"
+  git config --system --add safe.directory '*'
+  info "makepkg $APP $ver"
+  (cd "$d" && runuser -u builder -- env MAKEFLAGS="-j$JOBS" SRCDEST="$DL/makepkg-src" \
+    PKGDEST="$d" CARGO_HOME="$DL/cargo-arch" makepkg --noconfirm)
+  rm -rf "${OUT:?}/arch"
+  mkdir -p "$OUT/arch"
+  cp "$d/$APP-$ver-1-$ARCH.pkg.tar.zst" "$OUT/arch/"
+}
+
+# --------------------------------------------------------------------------
+# Check in a clean container: install, the libraries resolve (linked and
+# dlopened), the command-line help runs, the menu entry is in place. The window
+# itself is not opened.
+# --------------------------------------------------------------------------
+
+check_installed() {
+  local so missing=0
+  info "libraries"
+  if ldd "$1" | grep 'not found'; then die "unresolved libraries of $1"; fi
+  for so in "${DLOPEN_SONAMES[@]}"; do
+    ldconfig -p | grep -q "^[[:space:]]*$so (.*x86-64" || { echo "missing: $so"; missing=1; }
+  done
+  ((missing == 0)) || die "libraries the window loads are not installed"
+  info "$APP --help"
+  "$1" --help
+}
+
+check_package() {
+  check_installed /usr/bin/$APP
+  [[ -f /usr/share/applications/$APP.desktop ]] || die "no menu entry"
+  [[ -f /usr/share/icons/hicolor/scalable/apps/$APP.svg ]] || die "no icon"
+  grep -qx "Exec=$APP" /usr/share/applications/$APP.desktop || die "Exec= is not '$APP'"
+}
+
+test_install() {
+  local f
+  case $NAME in
+    tarball)
+      apt_install libssl3
+      f=$(ls "$OUT"/binary/$APP-v*-$ARCH.tar.gz)
+      rm -rf /tmp/unpack && mkdir -p /tmp/unpack
+      tar -xzf "$f" -C /tmp/unpack
+      f=$(ls -d /tmp/unpack/$APP-v*/$APP)
+      [[ -x $f ]] || die "the archive lost the executable bit"
+      # The libraries the window loads, as a desktop has them.
+      apt_install "${DEB_RUNTIME[@]}"
+      check_installed "$f"
+      ;;
+    debian13 | ubuntu24.04 | ubuntu26.04)
+      apt_install "$(ls "$OUT"/deb/${APP}_*_amd64.deb)"
+      check_package
+      ;;
+    fedora45)
+      retry dnf -y -q install "$OUT"/rpm/$APP-*.rpm
+      check_package
+      ;;
+    tumbleweed)
+      retry zypper -q -n refresh
+      retry zypper -q -n --no-gpg-checks install --allow-unsigned-rpm "$OUT"/rpm/$APP-*.rpm
+      check_package
+      ;;
+    arch)
+      retry pacman -Syu --noconfirm > /dev/null
+      retry pacman -U --noconfirm "$OUT"/arch/$APP-*.pkg.tar.zst > /dev/null
+      check_package
+      ;;
+    appimage)
+      local image home exec
+      # The AppImage carries no libraries: OpenSSL 3 and the window libraries
+      # come from the system. Fedora 45 has OpenSSL 4 by default and needs
+      # openssl3-libs, a known requirement of the AppImage and the archive.
+      retry dnf -y -q install --setopt=install_weak_deps=False libglvnd-egl libglvnd-glx \
+        libwayland-client libwayland-egl libxkbcommon libxkbcommon-x11 libxcb libX11 \
+        libX11-xcb libXcursor libXi libXrender 'libssl.so.3()(64bit)'
+      image=$(ls "$OUT"/appimage/$APP-v*-$ARCH.AppImage)
+      [[ -x $image ]] || die "the AppImage is not executable"
+      # No FUSE in a container: extract-and-run, as on a system without FUSE.
+      export APPIMAGE_EXTRACT_AND_RUN=1
+      info "$APP.AppImage --help"
+      "$image" --help
+      info "menu entry from the AppImage"
+      home=$(mktemp -d)
+      HOME=$home "$image" --install-launcher
+      exec=$(sed -n 's/^Exec=//p' "$home/.local/share/applications/$APP.desktop")
+      [[ $exec == "$(realpath "$image")" ]] || die "Exec= is '$exec', not the AppImage"
+      ;;
+    *) die "unknown target $NAME" ;;
+  esac
+  info "all checks passed"
+}
+
+case ${1:-} in
+  build)
+    "build_$NAME"
+    (cd "$OUT/$NAME" && for f in *; do
+      case $f in *.sha256 | *.log) continue ;; esac
+      sha256sum "$f" > "$f.sha256"
+    done)
+    ;;
+  test) test_install ;;
+  *) die "usage: inside build|test" ;;
+esac

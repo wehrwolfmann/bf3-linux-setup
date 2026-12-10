@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Build and check the release files of bf3-linux-setup in containers, one
+# command per step. The same script runs on the GitHub runner (release.yml) and
+# on a developer machine, so a local run is the CI run.
+#
+#   packaging/ci/run build KIND     # files of KIND in $CACHE/out/KIND
+#   packaging/ci/run test TARGET    # install into a clean TARGET container, check
+#   packaging/ci/run shell IMAGE    # a shell in the container of a KIND or TARGET
+#
+# KIND (built in this order; deb, rpm and appimage package the binary):
+#   binary    Ubuntu 22.04: the release binary, its .tar.gz and the bare file
+#   deb       Debian 13: one .deb for Debian 13 and Ubuntu 24.04 or newer
+#   rpm       Fedora: one .rpm for Fedora and openSUSE Tumbleweed
+#   appimage  Debian 13: the AppImage
+#   arch      Arch Linux: makepkg with packaging/arch/PKGBUILD, from source
+# TARGET: tarball debian13 ubuntu24.04 ubuntu26.04 fedora45 tumbleweed arch appimage
+#
+# The binary is built once, on the oldest system: it needs glibc 2.35 and
+# OpenSSL 3 (libssl.so.3) and loads OpenGL/EGL, Wayland, X11 and xkbcommon at
+# run time, so the same file runs on every distribution here. The packages
+# depend on those libraries by name (deb) or by soname (rpm).
+#
+# The source is HEAD of this checkout plus uncommitted changes of tracked files
+# (`git stash create` writes a commit object and touches no ref or stash).
+# Everything is cached in $BF3_PKG_CI_CACHE (default ~/build/bf3-pkg-ci):
+# downloads, Rust, cargo's target directory per kind. Containers run through
+# podman, or docker when podman is missing. Locally the build shares the
+# machine: nice 19 / ionice idle, $BF3_PKG_CI_JOBS CPUs (4).
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+CACHE="${BF3_PKG_CI_CACHE:-$HOME/build/bf3-pkg-ci}"
+JOBS="${BF3_PKG_CI_JOBS:-4}"
+
+die() { printf '\033[1;31mci/run:\033[0m %s\n' "$*" >&2; exit 1; }
+info() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
+
+image_of() {
+  case $1 in
+    binary | tarball) echo docker.io/library/ubuntu:22.04 ;;
+    deb | appimage-build | debian13) echo docker.io/library/debian:trixie ;;
+    ubuntu24.04) echo docker.io/library/ubuntu:24.04 ;;
+    ubuntu26.04) echo docker.io/library/ubuntu:26.04 ;;
+    rpm | fedora45 | appimage) echo registry.fedoraproject.org/fedora:45 ;;
+    tumbleweed) echo registry.opensuse.org/opensuse/tumbleweed:latest ;;
+    arch) echo docker.io/library/archlinux:latest ;;
+    *) die "unknown kind or target: $1" ;;
+  esac
+}
+
+cmd=${1:-}
+name=${2:-}
+[[ $cmd == build || $cmd == test || $cmd == shell ]] && [[ -n $name ]] \
+  || die "usage: packaging/ci/run build KIND | test TARGET | shell KIND-OR-TARGET"
+case $cmd:$name in
+  build:binary | build:deb | build:rpm | build:arch) image=$(image_of "$name") ;;
+  build:appimage) image=$(image_of appimage-build) ;;
+  build:*) die "unknown kind: $name (binary, deb, rpm, appimage, arch)" ;;
+  *) image=$(image_of "$name") ;;
+esac
+
+if command -v podman > /dev/null; then engine=podman; else engine=docker; fi
+command -v "$engine" > /dev/null || die "neither podman nor docker is installed"
+mkdir -p "$CACHE"/{dl,out,work/"$name",src}
+
+# The tree being built, as a plain directory and as a bare repository
+# (makepkg clones its git source).
+rev="$(git -C "$ROOT" stash create 2> /dev/null || true)"
+[[ -n $rev ]] || rev="$(git -C "$ROOT" rev-parse HEAD)"
+info "source: $(git -C "$ROOT" rev-parse --short=8 HEAD) ($rev)"
+[[ -d $CACHE/src.git ]] || git init -q --bare "$CACHE/src.git"
+git -C "$ROOT" push -q --force "$CACHE/src.git" "$rev:refs/heads/build"
+rm -rf "$CACHE/src.new"
+mkdir -p "$CACHE/src.new"
+git -C "$ROOT" archive --format=tar "$rev" | tar -x -C "$CACHE/src.new"
+echo "$rev" > "$CACHE/src.new/.ci-source-commit"
+# --checksum: unchanged files keep their times, so cargo rebuilds only what changed.
+rsync -rlp --checksum --delete "$CACHE/src.new/" "$CACHE/src/"
+rm -rf "$CACHE/src.new"
+
+run=("$engine" run --rm --init
+  -v "$CACHE/src:/src:ro" -v "$CACHE/src.git:/repo.git:ro"
+  -v "$CACHE/dl:/dl" -v "$CACHE/out:/out" -v "$CACHE/work/$name:/work"
+  -e "JOBS=$JOBS" -e "NAME=$name" -e "BF3_VERSION=${BF3_VERSION:-}"
+  -e "GITHUB_ACTIONS=${GITHUB_ACTIONS:-}")
+if [[ $engine == podman ]]; then
+  run+=(--security-opt label=disable)
+fi
+if [[ -z ${GITHUB_ACTIONS:-} ]]; then
+  run=(nice -n 19 ionice -c 3 "${run[@]}" --cpus="$JOBS")
+fi
+
+case $cmd in
+  build | test)
+    if ! "${run[@]}" "$image" bash /src/packaging/ci/inside "$cmd" 2>&1 | tee "$CACHE/out/$cmd-$name.log"; then
+      die "$cmd $name failed, see $CACHE/out/$cmd-$name.log"
+    fi
+    if [[ $cmd == build ]]; then ls -l "$CACHE/out/$name"; fi
+    ;;
+  shell)
+    exec "${run[@]}" -it "$image" bash
+    ;;
+esac

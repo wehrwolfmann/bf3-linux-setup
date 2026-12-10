@@ -13,12 +13,10 @@ pub fn launch_options_string(exe: &str) -> String {
     format!("\"{exe}\" --steam-launch -- %command%")
 }
 
-/// Absolute path to the currently running binary, for embedding in the launch
-/// options.
+/// Absolute path to the running program (the AppImage when started from one,
+/// see [`crate::launcher::self_path`]), for embedding in the launch options.
 pub fn current_exe_string() -> String {
-    std::env::current_exe()
-        .ok()
-        .and_then(|p| p.canonicalize().ok())
+    crate::launcher::self_path()
         .unwrap_or_else(|| PathBuf::from("bf3-linux-setup"))
         .to_string_lossy()
         .into_owned()

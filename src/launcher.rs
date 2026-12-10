@@ -84,10 +84,38 @@ pub fn desktop_entry(exec: &str) -> String {
         name_ru = name_ru,
         comment_en = comment_en,
         comment_ru = comment_ru,
-        exec = exec,
+        exec = exec_arg(exec),
         icon = APP_ID,
         wm = APP_ID,
     )
+}
+
+/// Quote a path for `Exec=` per the Desktop Entry spec: plain paths stay as they
+/// are; anything with a space or another reserved character is put in double
+/// quotes with `"`, `` ` ``, `$` and `\` escaped. `%` is doubled in either case,
+/// and backslashes are escaped once more for the string-value layer.
+fn exec_arg(path: &str) -> String {
+    const RESERVED: &[char] = &[
+        ' ', '\t', '\n', '"', '\'', '\\', '>', '<', '~', '|', '&', ';', '$', '*', '?', '#', '(',
+        ')', '`',
+    ];
+    let path = path.replace('%', "%%");
+    if !path.contains(RESERVED) {
+        return path;
+    }
+    let mut out = String::from("\"");
+    for c in path.chars() {
+        match c {
+            '"' | '`' | '$' => {
+                out.push_str("\\\\");
+                out.push(c);
+            }
+            '\\' => out.push_str("\\\\\\\\"),
+            _ => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 /// Install the launcher: write the icon and `.desktop` into the per-user XDG
@@ -109,12 +137,30 @@ fn write_file(path: &Path, contents: &str) -> Result<(), String> {
     std::fs::write(path, contents).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Absolute path of the running binary, as a string (for `Exec=`). Falls back
-/// to the bare app-id (assumes it is on `PATH`) if `current_exe` is unavailable.
-pub fn current_exe_string() -> String {
+/// The file to start this program again: the AppImage when running from one,
+/// otherwise the binary itself. Inside an AppImage the binary lives in a
+/// temporary mount that is gone once the program exits; the AppImage runtime
+/// names the image itself in `$APPIMAGE`.
+pub fn self_path() -> Option<PathBuf> {
+    self_path_from(std::env::var_os("APPIMAGE"))
+}
+
+fn self_path_from(appimage: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    if let Some(p) = appimage.map(PathBuf::from) {
+        if p.is_absolute() && p.is_file() {
+            return Some(p);
+        }
+    }
     std::env::current_exe()
         .ok()
         .and_then(|p| p.canonicalize().ok())
+}
+
+/// Absolute path of the running program (see [`self_path`]), as a string (for
+/// `Exec=`). Falls back to the bare app-id (assumes it is on `PATH`) if the
+/// path is unavailable.
+pub fn current_exe_string() -> String {
+    self_path()
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|| APP_ID.to_string())
 }
@@ -127,6 +173,22 @@ pub fn home_dir() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exec_is_quoted_only_when_needed() {
+        assert_eq!(
+            exec_arg("/opt/bf3/bf3-linux-setup"),
+            "/opt/bf3/bf3-linux-setup"
+        );
+        assert_eq!(
+            exec_arg("/home/u/My Games/bf3.AppImage"),
+            "\"/home/u/My Games/bf3.AppImage\""
+        );
+        assert_eq!(exec_arg("/a/100%/b"), "/a/100%%/b");
+        assert_eq!(exec_arg("/a b/$x"), "\"/a b/\\\\$x\"");
+        let d = desktop_entry("/home/u/My Games/bf3.AppImage");
+        assert!(d.contains("Exec=\"/home/u/My Games/bf3.AppImage\"\n"));
+    }
 
     #[test]
     fn desktop_entry_has_exec_icon_wmclass_and_both_langs() {
@@ -175,6 +237,27 @@ mod tests {
                 || ICON_SVG.contains("xmlns")
         ); // xmlns URI is allowed; assert it parses as svg
         assert!(!ICON_SVG.contains("xlink:href"));
+    }
+
+    #[test]
+    fn self_path_prefers_the_appimage() {
+        let tmp = std::env::temp_dir().join(format!("bf3-appimage-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let image = tmp.join("bf3-linux-setup-x86_64.AppImage");
+        std::fs::write(&image, b"").unwrap();
+
+        assert_eq!(self_path_from(Some(image.clone().into())), Some(image));
+        // Not an AppImage run (or a stale variable): the binary itself.
+        let exe = std::env::current_exe().unwrap().canonicalize().unwrap();
+        assert_eq!(self_path_from(None), Some(exe.clone()));
+        assert_eq!(
+            self_path_from(Some(tmp.join("gone").into())),
+            Some(exe.clone())
+        );
+        assert_eq!(self_path_from(Some("relative.AppImage".into())), Some(exe));
+
+        std::fs::remove_dir_all(&tmp).unwrap();
     }
 
     #[test]
