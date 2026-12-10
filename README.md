@@ -150,7 +150,7 @@ binary alongside the source.
 
 ## Contributing
 
-Contributions are accepted under the [Contributor License Agreement](CLA.md).
+Contributions are licensed under the Apache License 2.0, like the project.
 See [CONTRIBUTING.md](CONTRIBUTING.md) for how to propose a change.
 
 ## License
