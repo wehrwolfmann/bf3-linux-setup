@@ -1,0 +1,67 @@
+name: Bug report
+description: Something in bf3-linux-setup doesn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Battlelog and PunkBuster change on their side too,
+        so the versions and the log below help a lot.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did (button or command), what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: bf3-linux-setup version
+      description: The release you downloaded, or the commit you built from.
+      placeholder: v1.3.0
+    validations:
+      required: true
+  - type: input
+    id: install
+    attributes:
+      label: How you installed it
+      placeholder: release archive / .deb / .rpm / Arch package / AppImage / built from source
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Distribution and desktop
+      placeholder: Arch Linux, KDE Plasma 6 (Wayland) / SteamOS 3.7 desktop mode
+    validations:
+      required: true
+  - type: input
+    id: proton
+    attributes:
+      label: Proton or Wine version
+      description: The compatibility tool Steam uses for Battlefield 3 (Properties → Compatibility).
+      placeholder: Proton 10.0-3 / GE-Proton10-25 / Wine 11.0
+    validations:
+      required: true
+  - type: input
+    id: firefox
+    attributes:
+      label: Firefox
+      placeholder: Firefox 146, distribution package / Flatpak
+  - type: textarea
+    id: pbcheck
+    attributes:
+      label: Output of `bf3-linux-setup --pb-check`
+      description: |
+        For PunkBuster problems. On older versions without `--pb-check`, the
+        output of `bf3-linux-setup --setup`.
+      render: text
+  - type: textarea
+    id: log
+    attributes:
+      label: Other log
+      description: |
+        The text from the window's log, or the terminal output of the command you
+        ran. Please remove anything you don't want to share (user names, paths).
+      render: text

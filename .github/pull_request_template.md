@@ -4,4 +4,5 @@
 
 ## How was it tested?
 
-<!-- Commands you ran, what you checked by hand. -->
+<!-- Commands you ran (cargo fmt, cargo clippy, cargo test), what you checked by hand:
+distribution, Proton/Wine version, Firefox. -->

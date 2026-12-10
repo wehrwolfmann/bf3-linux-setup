@@ -1,0 +1,5 @@
+# Formatting-only commits: `git blame` skips them
+# (git config blame.ignoreRevsFile .git-blame-ignore-revs; GitHub reads it itself).
+
+# Apply rustfmt to the whole tree
+a1e5615270d78fa000aea0341033ad1b78e77643

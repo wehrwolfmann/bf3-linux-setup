@@ -1,0 +1,162 @@
+name: Release
+
+# Builds the release files of a version tag and attaches them to a DRAFT
+# release of that tag, with the notes taken from CHANGELOG.md. The maintainer
+# reads the draft, edits the text and publishes it by hand. A release that
+# already exists (draft or published) only gets the missing files.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build, e.g. v1.3.0"
+        required: true
+        type: string
+      clobber:
+        description: "Replace files already attached to the release"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  prepare:
+    name: Check the tag
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Match the tag against Cargo.toml
+        id: version
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bad tag '$TAG'"; exit 1; }
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          [ "v$version" = "$TAG" ] || { echo "::error::tag $TAG, but Cargo.toml says $version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  binary:
+    name: Build x86_64
+    needs: prepare
+    # The oldest supported runner: the binary needs glibc 2.35 or newer and
+    # OpenSSL 3, and loads X11/Wayland/OpenGL from the system at run time.
+    runs-on: ubuntu-22.04
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libssl-dev pkg-config
+
+      - name: Set up Rust
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+
+      - name: Build
+        run: cargo build --locked --release
+
+      # The archive keeps the executable bit, so a file manager can start the
+      # program straight after unpacking; a bare download loses it.
+      - name: Package
+        run: |
+          pkg="bf3-linux-setup-v$VERSION-x86_64"
+          mkdir -p "$pkg" dist
+          install -m755 target/release/bf3-linux-setup "$pkg/bf3-linux-setup"
+          cp README.md LICENSE NOTICE "$pkg/"
+          "$pkg/bf3-linux-setup" --help > /dev/null
+          tar -czf "dist/$pkg.tar.gz" --owner=0 --group=0 "$pkg"
+          install -m755 target/release/bf3-linux-setup dist/bf3-linux-setup-x86_64
+          ls -l dist
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-x86_64
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Attach to a draft release
+    needs: [prepare, binary]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: dist
+        run: |
+          for f in *; do
+            case $f in *.sha256) continue ;; esac
+            sha256sum "$f" > "$f.sha256"
+          done
+          cat ./*.sha256
+
+      # The section of this version in CHANGELOG.md, without its heading.
+      - name: Release notes
+        run: |
+          awk -v v="$VERSION" '
+            /^## \[/ { if (found) exit; if (index($0, "## [" v "]") == 1) { found = 1; next } }
+            found' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "Release $TAG." > notes.md
+          cat notes.md
+
+      # Without "clobber", files the release already has are left alone, so a
+      # rerun only adds what is missing.
+      - name: Create the draft and upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CLOBBER: ${{ inputs.clobber }}
+        run: |
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            title="BF3 Linux Setup v${VERSION%.0}"
+            gh release create "$TAG" --draft --verify-tag --title "$title" --notes-file notes.md
+          fi
+          existing=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          files=()
+          cd dist
+          for f in *; do
+            case $f in *.sha256) continue ;; esac
+            # A file and its checksum go together.
+            if [ "$CLOBBER" != true ] && grep -qxF "$f" <<< "$existing"; then
+              echo "skip $f (already attached)"
+            else
+              files+=("$f" "$f.sha256")
+            fi
+          done
+          [ ${#files[@]} -eq 0 ] && { echo "nothing to upload"; exit 0; }
+          gh release upload "$TAG" "${files[@]}" --clobber

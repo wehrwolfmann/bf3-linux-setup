@@ -8,8 +8,9 @@ Thank you for wanting to help.
 2. Code, documentation or translations: fork the repository, create a branch
    from `master`, keep the change focused, and open a pull request against
    `master`. Say what the change does and why.
-3. If your change touches code, run the existing tests (`cargo test`) before you open
-   the pull request.
+3. If your change touches code, run the tests (`cargo test`), format it
+   (`cargo fmt --all`) and check it with `cargo clippy --all-targets -- -D warnings`;
+   CI runs all three on every pull request.
 
 ## License
 
